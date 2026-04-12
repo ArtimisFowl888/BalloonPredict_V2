@@ -12,8 +12,14 @@
 </head>
 <body>
     <div id="loader" class="loader-overlay hidden">
-        <div class="spinner"></div>
-        <p>Running Lagrangian Particle Engine...</p>
+        <div class="loader-card">
+            <div class="spinner"></div>
+            <p id="loader-label">Running Lagrangian Particle Engine...</p>
+            <div id="loader-progress-wrap" class="loader-progress-wrap hidden">
+                <p id="loader-step" class="loader-step-num"></p>
+                <p id="loader-detail" class="loader-detail"></p>
+            </div>
+        </div>
     </div>
 
     <div class="app-container">

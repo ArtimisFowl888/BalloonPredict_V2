@@ -9,6 +9,52 @@ let chartInstance = null;
 let currentLayers = [];
 
 const loader = document.getElementById('loader');
+const loaderLabel = document.getElementById('loader-label');
+const loaderProgressWrap = document.getElementById('loader-progress-wrap');
+const loaderStep = document.getElementById('loader-step');
+const loaderDetail = document.getElementById('loader-detail');
+
+// Progress polling
+let _progressPollId = null;
+
+function showLoader(label = 'Running Lagrangian Particle Engine...') {
+    loaderLabel.textContent = label;
+    loaderProgressWrap.classList.add('hidden');
+    loaderStep.textContent = '';
+    loaderDetail.textContent = '';
+    loader.classList.remove('hidden');
+    startProgressPolling();
+}
+
+function hideLoader() {
+    stopProgressPolling();
+    loader.classList.add('hidden');
+}
+
+function startProgressPolling() {
+    stopProgressPolling();
+    _progressPollId = setInterval(async () => {
+        try {
+            const res = await fetch('/api/progress');
+            const p = await res.json();
+            if (p.active && p.total > 0) {
+                loaderProgressWrap.classList.remove('hidden');
+                loaderLabel.textContent = p.label;
+                loaderStep.textContent = `${p.current} / ${p.total}`;
+                loaderDetail.textContent = p.detail || '';
+            } else {
+                loaderProgressWrap.classList.add('hidden');
+            }
+        } catch(e) { /* backend busy, ignore */ }
+    }, 500);
+}
+
+function stopProgressPolling() {
+    if (_progressPollId !== null) {
+        clearInterval(_progressPollId);
+        _progressPollId = null;
+    }
+}
 
 // Elements
 const cfgMp = document.getElementById('cfg-mp');
@@ -199,7 +245,7 @@ function updateChart(simulations) {
 
 // Run Single
 document.getElementById('btnSimSingle').addEventListener('click', async () => {
-    loader.classList.remove('hidden');
+    showLoader('Running single trajectory simulation...');
     clearMap();
     try {
         const payload = { config: buildConfigUpdate() };
@@ -216,13 +262,13 @@ document.getElementById('btnSimSingle').addEventListener('click', async () => {
     } catch(err) {
         alert("Simulation failed. Check backend logs.");
     } finally {
-        loader.classList.add('hidden');
+        hideLoader();
     }
 });
 
 // Run Batch
 document.getElementById('btnSimBatch').addEventListener('click', async () => {
-    loader.classList.remove('hidden');
+    showLoader('Computing landing area (mass sweep)...');
     clearMap();
     try {
         const payload = { config: buildConfigUpdate() };
@@ -241,7 +287,7 @@ document.getElementById('btnSimBatch').addEventListener('click', async () => {
     } catch(err) {
         alert("Batch simulation failed. Check backend logs.");
     } finally {
-        loader.classList.add('hidden');
+        hideLoader();
     }
 });
 
@@ -253,7 +299,7 @@ document.getElementById('btnUpload').addEventListener('click', async () => {
         return;
     }
     
-    loader.classList.remove('hidden');
+    showLoader('Loading historical track...');
     const formData = new FormData();
     formData.append("file", fileInput.files[0]);
 
@@ -276,7 +322,7 @@ document.getElementById('btnUpload').addEventListener('click', async () => {
     } catch (e) {
         alert("Upload error.");
     } finally {
-        loader.classList.add('hidden');
+        hideLoader();
     }
 });
 
@@ -326,7 +372,7 @@ let weeklyDataStorage = [];
 
 // Weekly Simulation Outlook
 document.getElementById('btnSimWeekly').addEventListener('click', async () => {
-    loader.classList.remove('hidden');
+    showLoader('Computing 7-Day Trajectory Outlook...');
     clearMap();
     try {
         const payload = { config: buildConfigUpdate() };
@@ -362,7 +408,7 @@ document.getElementById('btnSimWeekly').addEventListener('click', async () => {
     } catch(err) {
         alert("Weekly simulation stopped early or failed bounds. Check backend logs.");
     } finally {
-        loader.classList.add('hidden');
+        hideLoader();
     }
 });
 
@@ -384,7 +430,7 @@ document.getElementById('btnDownloadForecast').addEventListener('click', async (
         download_days: parseFloat(dDays)
     };
     
-    loader.classList.remove('hidden');
+    showLoader('Fetching NOAA GFS Forecast...');
     resDiv.innerText = "Connecting to NOAA Servers... (this may take 10-60 seconds)";
     resDiv.style.color = "#f59e0b";
     
@@ -409,6 +455,6 @@ document.getElementById('btnDownloadForecast').addEventListener('click', async (
         resDiv.style.color = "#ef4444";
         resDiv.innerText = "Connection error while speaking to backend.";
     } finally {
-        loader.classList.add('hidden');
+        hideLoader();
     }
 });

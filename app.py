@@ -11,6 +11,8 @@ import io
 import pandas as pd
 from typing import Optional
 
+import asyncio
+from functools import partial
 from core.config_manager import config_manager
 from core.simulation import run_simulation, run_batch_simulations
 
@@ -39,6 +41,11 @@ async def serve_index():
 async def get_config():
     return JSONResponse(config_manager.get_api_config())
 
+@app.get("/api/progress")
+async def get_progress():
+    from core import progress
+    return JSONResponse(progress.get())
+
 @app.post("/api/config")
 async def update_config(request: Request):
     data = await request.json()
@@ -49,7 +56,8 @@ async def update_config(request: Request):
 async def simulate_single(request: Request):
     body = await request.json()
     config_overrides = body.get("config", {})
-    results = run_simulation(config_overrides)
+    loop = asyncio.get_event_loop()
+    results = await loop.run_in_executor(None, partial(run_simulation, config_overrides))
     if results:
         return JSONResponse({"status": "success", "data": [results]})
     return JSONResponse({"status": "error", "message": "Simulation failed."}, status_code=500)
@@ -60,7 +68,8 @@ async def download_forecast(request: Request):
     body = await request.json()
     config_overrides = body.get("config", {})
     try:
-        filename = download_gfs_forecast(config_overrides)
+        loop = asyncio.get_event_loop()
+        filename = await loop.run_in_executor(None, partial(download_gfs_forecast, config_overrides))
         return JSONResponse({"status": "success", "file": filename})
     except ValueError as val_e:
          return JSONResponse({"status": "error", "message": str(val_e)}, status_code=500)
@@ -71,7 +80,8 @@ async def download_forecast(request: Request):
 async def simulate_batch(request: Request):
     body = await request.json()
     config_overrides = body.get("config", {})
-    results = run_batch_simulations(config_overrides)
+    loop = asyncio.get_event_loop()
+    results = await loop.run_in_executor(None, partial(run_batch_simulations, config_overrides))
     if results:
         return JSONResponse({"status": "success", "data": results})
     return JSONResponse({"status": "error", "message": "Batch failed."}, status_code=500)
@@ -81,7 +91,8 @@ async def simulate_weekly(request: Request):
     from core.simulation import run_weekly_outlook
     body = await request.json()
     config_overrides = body.get("config", {})
-    results = run_weekly_outlook(config_overrides)
+    loop = asyncio.get_event_loop()
+    results = await loop.run_in_executor(None, partial(run_weekly_outlook, config_overrides))
     if len(results) > 0:
         return JSONResponse({"status": "success", "data": results})
     return JSONResponse({"status": "error", "message": "Forecast bounds exceeded immediately."}, status_code=500)

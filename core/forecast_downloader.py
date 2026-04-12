@@ -1,9 +1,62 @@
 import os
 import time
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 import xarray as xr
 import pandas as pd
 from core.config_manager import config_manager
+from core import progress
+
+# ---------------------------------------------------------------------------
+# Resilient HTTP helper
+# ---------------------------------------------------------------------------
+_CONNECT_TIMEOUT = 10   # seconds to establish TCP connection
+_READ_TIMEOUT    = 120  # seconds to wait for NOAA to return data
+_MAX_RETRIES     = 4    # number of automatic retries
+_BACKOFF_FACTOR  = 2    # exponential back-off multiplier (2 → 2s, 4s, 8s, 16s)
+
+def _build_session() -> requests.Session:
+    """Return a requests Session with retry logic pre-configured."""
+    session = requests.Session()
+    retry = Retry(
+        total=_MAX_RETRIES,
+        backoff_factor=_BACKOFF_FACTOR,
+        status_forcelist=[429, 500, 502, 503, 504],
+        allowed_methods=["GET"],
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount("https://", adapter)
+    session.mount("http://",  adapter)
+    session.headers.update({"User-Agent": "EarthSHAB Simulator/2.0"})
+    return session
+
+def _fetch_with_retry(session: requests.Session, url: str, attempt: int = 0):
+    """
+    GET *url* with timeout + simple outer retry for DNS glitches.
+    Returns the Response object on success.
+    Raises a human-friendly ValueError on persistent failure.
+    """
+    try:
+        r = session.get(url, timeout=(_CONNECT_TIMEOUT, _READ_TIMEOUT))
+        return r
+    except requests.exceptions.ConnectionError as exc:
+        reason = str(exc)
+        if "getaddrinfo failed" in reason or "NameResolutionError" in reason:
+            hint = (
+                "DNS look-up for nomads.ncep.noaa.gov failed. "
+                "Please check your internet connection and try again. "
+                "If the problem persists, the NOAA NOMADS server may be temporarily unreachable."
+            )
+        else:
+            hint = f"Network connection error while contacting NOAA: {reason}"
+        raise ValueError(hint) from exc
+    except requests.exceptions.Timeout:
+        raise ValueError(
+            f"Request to NOAA timed out after {_READ_TIMEOUT}s. "
+            "The server is likely under heavy load — please try again in a few minutes."
+        )
 
 def download_gfs_forecast(config_dict=None):
     if config_dict:
@@ -46,13 +99,15 @@ def download_gfs_forecast(config_dict=None):
     temp_files = []
     
     try:
+        session = _build_session()
+        progress.start("Downloading GRIB Forecast", time_slices, f"Connecting to NOAA servers...")
         for i in range(time_slices):
             fcst_hr = i * 3
+            progress.update(i, f"Fetching f{fcst_hr:03d}z block ({i+1} of {time_slices})")
             # Use HTTP Filter Service instead of retired DODS
             url = f"https://nomads.ncep.noaa.gov/cgi-bin/filter_gfs_0p25.pl?file=gfs.t{hourstamp}z.pgrb2.0p25.f{fcst_hr:03d}&all_lev=on&var_HGT=on&var_TMP=on&var_UGRD=on&var_VGRD=on&subregion=&leftlon={left_lon}&rightlon={right_lon}&toplat={top_lat}&bottomlat={bottom_lat}&dir=%2Fgfs.{year}{month}{day}%2F{hourstamp}%2Fatmos"
             
-            headers = {"User-Agent": "EarthSHAB Simulator/1.0"}
-            r = requests.get(url, headers=headers)
+            r = _fetch_with_retry(session, url)
             
             if r.status_code == 404:
                 # NOAA may not have processed this far ahead, stop loop
@@ -82,9 +137,11 @@ def download_gfs_forecast(config_dict=None):
             time.sleep(0.5)
             
         if not datasets:
+            progress.finish()
             raise ValueError("No forecast layers retrieved. Ensure your target date is close to the present.")
             
         # Combine across time dimension
+        progress.update(time_slices, "Stitching time slices into NetCDF...")
         combined = xr.concat(datasets, dim="time")
         
         # Rename dimensions and variables...
@@ -117,6 +174,8 @@ def download_gfs_forecast(config_dict=None):
         renamed_dataset.close()
         for ds in datasets:
             ds.close()
+        
+        progress.finish()
             
     finally:
         # Erase temporary binary GRIB artifacts regardless of success/fail

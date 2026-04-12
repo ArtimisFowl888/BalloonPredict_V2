@@ -3,8 +3,8 @@ import pandas as pd
 import numpy as np
 import os
 import fluids
-# Ensure config_manager is imported correctly so the rest of the engine uses it
 from core.config_manager import config_manager
+from core import progress
 import solve_states
 import GFS
 import ERA5
@@ -162,9 +162,19 @@ def run_batch_simulations(config_dict=None, id_prefix="batch"):
     
     all_results = []
     
-    for mass in masses:
+    start_time_str = sim_cfg.get("start_time", "")
+    # Format nicely if it's a full ISO string: "2026-04-11 14:01:00" → keep as-is
+    try:
+        import pandas as pd
+        start_time_str = pd.to_datetime(start_time_str).strftime("%Y-%m-%d %H:%Mz")
+    except:
+        pass
+    
+    progress.start("Running Simulations", len(masses), f"Preparing {len(masses)} mass bracket runs...")
+    for idx, mass in enumerate(masses):
         if mass <= 0:
             continue
+        progress.update(idx, f"Mass {mass:.2f} kg  ({idx+1}/{len(masses)})  ·  Launch: {start_time_str}")
         # Temporarily update config for mass
         config_manager.update_config({"balloon_properties": {"mp": mass}})
         res = run_simulation(id_prefix=f"{id_prefix}_{mass}kg")
@@ -173,6 +183,7 @@ def run_batch_simulations(config_dict=None, id_prefix="batch"):
         
     # Reset mass
     config_manager.update_config({"balloon_properties": {"mp": baseline_mass}})
+    progress.finish()
     
     return all_results
 
@@ -190,10 +201,12 @@ def run_weekly_outlook(config_dict=None):
     weekly_results = []
     failed_days = 0
     
+    progress.start("Weekly Outlook", 7, "Starting 7-day forecast run...")
     for day_offset in range(7):
         target_t = original_t + pd.Timedelta(days=day_offset)
         
         print(f"Calculating Day {day_offset + 1}/7 Outlook: {target_t}")
+        progress.update(day_offset, f"Day {day_offset+1} of 7  ·  Launch: {target_t.strftime('%Y-%m-%d %H:%Mz')}")
         # Update simulation start time temporarily
         config_manager.update_config({
             "simulation": {
@@ -220,4 +233,5 @@ def run_weekly_outlook(config_dict=None):
         }
     })
     
+    progress.finish()
     return weekly_results

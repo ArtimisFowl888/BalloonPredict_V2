@@ -201,8 +201,8 @@ input[type="text"]:focus {
 .loader-overlay {
     position: fixed;
     top: 0; left: 0; right: 0; bottom: 0;
-    background: rgba(15, 23, 42, 0.8);
-    backdrop-filter: blur(4px);
+    background: rgba(15, 23, 42, 0.85);
+    backdrop-filter: blur(6px);
     z-index: 9999;
     display: flex;
     flex-direction: column;
@@ -214,18 +214,66 @@ input[type="text"]:focus {
     display: none;
 }
 
+.loader-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.75rem;
+    background: rgba(30, 41, 59, 0.9);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 16px;
+    padding: 2.5rem 3rem;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+    min-width: 340px;
+    max-width: 480px;
+}
+
+.loader-card > p {
+    color: #e2e8f0;
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-align: center;
+}
+
 .spinner {
-    width: 50px;
-    height: 50px;
-    border: 4px solid rgba(255, 255, 255, 0.1);
+    width: 48px;
+    height: 48px;
+    border: 4px solid rgba(255, 255, 255, 0.08);
     border-left-color: var(--gradient-1);
     border-radius: 50%;
-    animation: spin 1s linear infinite;
-    margin-bottom: 1rem;
+    animation: spin 0.9s linear infinite;
+    margin-bottom: 0.25rem;
 }
 
 @keyframes spin {
     to { transform: rotate(360deg); }
+}
+
+.loader-progress-wrap {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid rgba(255,255,255,0.07);
+    text-align: center;
+}
+
+.loader-step-num {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #e2e8f0;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+}
+
+.loader-detail {
+    font-size: 0.82rem;
+    color: #94a3b8;
+    font-style: italic;
+    min-height: 1.2em;
 }
 
 /* Custom Scrollbar */
