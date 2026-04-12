@@ -1,11 +1,64 @@
-# Ignore node_modules folder
-__pycache__
-.vscode/
+# ============================================================
+# EarthSHAB V2 — .gitignore
+# ============================================================
 
-
-# Ignore Python cache files
-*.pyc
+# ----- Python -----------------------------------------------
+__pycache__/
+*.py[cod]
 *.pyo
 *.pyd
 *.egg
-*.egg-info
+*.egg-info/
+dist/
+build/
+*.so
+.eggs/
+
+# ----- Virtual Environments ---------------------------------
+.conda/
+.venv/
+venv/
+env/
+ENV/
+
+# ----- Large Binary Data Files ------------------------------
+# NetCDF forecast files (can be 100s of MB, re-downloaded at runtime)
+*.nc
+*.nc4
+# GRIB2 forecast files (binary, downloaded temporarily)
+*.grb
+*.grb2
+*.grb2.*.idx
+*.idx
+
+# ----- Generated Runtime Output ----------------------------
+# Simulation output CSVs
+output/
+!output/.gitkeep
+# Generated trajectory HTML maps
+trajectories/
+!trajectories/.gitkeep
+# Downloaded GFS/ERA5 forecast caches
+forecasts/
+!forecasts/.gitkeep
+
+# ----- Editor & IDE -----------------------------------------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ----- OS Cruft ---------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ----- Logs & Debugging -------------------------------------
+*.log
+app_error.txt
+error.txt
+
+# ----- Docs build artifacts ---------------------------------
+docs/doctrees/
+docs/html/

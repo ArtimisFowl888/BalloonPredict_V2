@@ -8,7 +8,7 @@ from termcolor import colored
 import matplotlib.pyplot as plt
 import fluids
 import gmplot
-import config_earth
+import core.config_manager as config_earth
 import pandas as pd
 from matplotlib.pyplot import cm
 import matplotlib as mpl

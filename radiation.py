@@ -7,7 +7,7 @@ import math
 import fluids
 import numpy as np
 
-import config_earth
+import core.config_manager as config_earth
 
 class Radiation:
     # Constants

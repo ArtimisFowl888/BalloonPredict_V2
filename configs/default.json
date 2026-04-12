@@ -1,0 +1,57 @@
+{
+  "balloon_properties": {
+    "shape": "sphere",
+    "d": 6,
+    "mp": 0.7,
+    "areaDensityEnv": 0.0074086,
+    "mEnv": 2.0,
+    "cp": 2000.0,
+    "absEnv": 0.98,
+    "emissEnv": 0.95,
+    "Upsilon": 4.5
+  },
+  "forecast": {
+    "forecast_type": "GFS",
+    "forecast_start_time": "2026-04-11 12:00:00",
+    "GFSrate": 60
+  },
+  "netcdf_gfs": {
+    "res": 0.25,
+    "lat_range": 40,
+    "lon_range": 60,
+    "download_days": 4,
+    "hourstamp": "12",
+    "nc_file": "forecasts/gfs_0p25_20260411_12_web.nc"
+  },
+  "netcdf_era5": {
+    "filename": "SHAB14V_ERA5_20220822_20220823.nc",
+    "resolution_hr": 1
+  },
+  "simulation": {
+    "start_time": "2026-04-11 14:01:00",
+    "sim_time": 15,
+    "vent": 0.0,
+    "alt_sp": 15000.0,
+    "v_sp": 0.0,
+    "start_coord": {
+      "lat": 36.75438,
+      "lon": -98.23077,
+      "alt": 1000.0,
+      "timestamp": "2026-04-11 14:01:00"
+    },
+    "min_alt": 1000.0,
+    "float": 23000.0,
+    "dt": 1,
+    "balloon_trajectory": "balloon_data/SHAB14V-APRS.csv",
+    "bracket_count": 5,
+    "bracket_step": 0.25
+  },
+  "earth_properties": {
+    "Cp_air0": 1003.8,
+    "Cv_air0": 716.0,
+    "Rsp_air": 287.058,
+    "P0": 101325.0,
+    "emissGround": 0.95,
+    "albedo": 0.17
+  }
+}

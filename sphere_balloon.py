@@ -7,7 +7,7 @@ import math
 import numpy as np
 import radiation
 
-import config_earth
+import core.config_manager as config_earth
 
 
 class Sphere_Balloon:

@@ -1,19 +1,33 @@
-backports.statistics==0.1.0
-#cfgrib==0.9.15.1
+# Core simulation engine dependencies
 fluids==1.1.0
 geographiclib==2.0
-gmplot==1.4.1
-matplotlib==3.10.8
-netCDF4==1.7.4
-numpy==2.2.6
-pandas==3.0.2
-pytest==9.0.2
+netCDF4==1.7.2
+numpy==2.2.4
+pandas==2.2.3
+scipy==1.15.2
 pytz==2024.2
-Requests==2.33.1
-scipy==1.17.1
-seaborn==0.13.2
-setuptools==80.10.2
-termcolor==3.3.0
-xarray==2026.2.0
 
-backports.datetime_fromisoformat
+# Web framework
+fastapi==0.115.12
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+
+# Forecast download & processing
+requests==2.32.3
+xarray==2025.3.0
+# cfgrib is required for GRIB2 file parsing (forecast_downloader.py).
+# STRONGLY RECOMMENDED: install via conda before pip install:
+#   conda install -c conda-forge cfgrib eccodes
+cfgrib==0.9.15.1
+
+# Visualization (legacy scripts)
+matplotlib==3.10.1
+seaborn==0.13.2
+gmplot==1.4.1
+
+# Utilities
+backports.statistics==0.1.0
+backports.datetime_fromisoformat==2.0.3
+termcolor==2.4.0
+setuptools==75.8.2
+pytest==8.3.5

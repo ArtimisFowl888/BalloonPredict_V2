@@ -5,7 +5,7 @@
 import math
 import radiation
 import sphere_balloon
-import config_earth  #Import parameters from configuration file.
+import core.config_manager as config_earth  #Import parameters from configuration file.
 
 
 class SolveStates:
@@ -32,6 +32,9 @@ class SolveStates:
         self.vent = config_earth.simulation['vent']
         self.coord = config_earth.simulation['start_coord']
         self.t = config_earth.simulation['start_time']
+        if isinstance(self.t, str):
+            from datetime import datetime as dt_class
+            self.t = dt_class.fromisoformat(self.t)
         self.lat = math.radians(self.coord['lat'])
         self.Ls = self.t.timetuple().tm_yday
         self.min_alt = config_earth.simulation['min_alt']

@@ -16,7 +16,7 @@ from scipy import interpolate
 from pytz import timezone
 from datetime import datetime, timedelta
 
-import config_earth #integrate with EARTHSHAB
+import core.config_manager as config_earth #integrate with EARTHSHAB
 
 class ERA5:
     #def __init__(self, start_coord, end_coord, input_file, dt_sec, sim_time_hours, use_time):
@@ -42,8 +42,7 @@ class ERA5:
             self.file = netCDF4.Dataset("forecasts/" + config_earth.netcdf_era5["filename"])  # Only accepting manual uploads for now
 
         except:
-            print(colored((f'Unable to locate netcdf file'),"red"))
-            sys.exit(1)
+            raise ValueError(f"Unable to locate netcdf file 'forecasts/{config_earth.netcdf_era5['filename']}'")
 
         self.geod = Geodesic.WGS84
         self.resolution_hr = config_earth.netcdf_era5['resolution_hr']
@@ -72,6 +71,9 @@ class ERA5:
         '''
 
         self.start_time = config_earth.simulation['start_time']
+        if isinstance(self.start_time, str):
+            from datetime import datetime as dt_class # alias to avoid matching module root
+            self.start_time = dt_class.fromisoformat(self.start_time)
         self.min_alt_m = self.start_coord['alt']
 
         time_arr = self.file.variables['time']
@@ -119,10 +121,7 @@ class ERA5:
         print()
 
         if not desired_simulation_end_time <= self.time_convert[self.end_time_idx]:
-            print(colored("Desired simulation run time of " + str(self.sim_time)  +
-            " hours is out of bounds of downloaded forecast. " +
-            "Check simulation start time and/or download a new forecast.", "red"))
-            sys.exit()
+            raise ValueError(f"Desired simulation run time of {self.sim_time} hours is out of bounds of downloaded forecast.")
 
     def determineRanges(self, netcdf_ranges):
         """
@@ -475,10 +474,7 @@ class ERA5:
             if x_wind_vel == None:
                 return [None, None, None, None, None, None, None, None]
         except:
-            print(colored(
-                "Mismatch with simulation and forecast timstamps. Check simulation start time and/or download a new forecast.",
-                "red"))
-            sys.exit(1)
+            raise ValueError("Mismatch with simulation and forecast timstamps. Check simulation start time and/or download a new forecast.")
 
         bearing = math.degrees(math.atan2(y_wind_vel, x_wind_vel))
         bearing = 90 - bearing  # perform 90 degree rotation for bearing from wind data

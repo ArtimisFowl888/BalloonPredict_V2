@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EarthSHAB | Premium Predictive Dashboard</title>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <div id="loader" class="loader-overlay hidden">
+        <div class="spinner"></div>
+        <p>Running Orbital Physics Engine...</p>
+    </div>
+
+    <div class="app-container">
+        <!-- Main Content Area -->
+        <main class="main-content">
+            <div id="map" class="map-container"></div>
+            
+            <div class="glass-panel chart-panel">
+                <canvas id="telemetryChart"></canvas>
+            </div>
+        </main>
+
+        <!-- Sidebar for Parameters -->
+        <aside class="glass-panel sidebar">
+            <h1>EarthSHAB</h1>
+            <p class="subtitle">Solar Balloon Trajectory Prediction</p>
+
+            <!-- Tab Headers -->
+            <div class="tabs">
+                <button class="tab-btn active" data-tab="tab-config">Luanchpad</button>
+                <button class="tab-btn" data-tab="tab-dods" id="tabDodsBtn">Download Forecasts</button>
+                <button class="tab-btn" data-tab="tab-weekly" id="tabWeeklyBtn">7-Day Outlook</button>
+                <button class="tab-btn" data-tab="tab-vault" id="tabVaultBtn">Data Vault</button>
+            </div>
+            
+            <!-- Launchpad content hidden for brevity -->
+            <div class="tab-content" id="tab-config">
+                <div class="control-group">
+                    <h3>Balloon Properties</h3>
+                    <label>Payload Mass (kg)
+                        <input type="number" step="0.1" id="cfg-mp" value="0.7">
+                    </label>
+                    <label>Diameter (m)
+                        <input type="number" step="0.5" id="cfg-d" value="6.0">
+                    </label>
+                </div>
+
+                <div class="control-group">
+                    <h3>Simulation Config</h3>
+                    <label>Start Date/Time
+                        <input type="text" id="cfg-start_time" value="2022-08-22 14:01:00" title="Format: YYYY-MM-DD HH:MM:SS">
+                    </label>
+                    <label>Simulate Hours (h)
+                        <input type="number" step="1" id="cfg-sim_time" value="15">
+                    </label>
+                    <label>Time Step (dt)
+                        <input type="number" step="0.1" id="cfg-dt" value="1.0">
+                    </label>
+                    <div class="coord-inputs">
+                        <label>Lat
+                            <input type="number" step="0.01" id="cfg-lat" value="34.60">
+                        </label>
+                        <label>Lon
+                            <input type="number" step="0.01" id="cfg-lon" value="-106.80">
+                        </label>
+                    </div>
+                </div>
+
+                <div class="control-group">
+                    <h3>Predict Landing Area</h3>
+                    <div class="coord-inputs">
+                        <label>Sim Count
+                            <input type="number" step="1" id="cfg-bracket_count" value="5" min="1">
+                        </label>
+                        <label>Mass Step (kg)
+                            <input type="number" step="0.1" id="cfg-bracket_step" value="0.5" min="0.1">
+                        </label>
+                    </div>
+                </div>
+
+                <div class="actions">
+                    <button id="btnSave" class="btn btn-outline">Save Config to JSON</button>
+                    <button id="btnSimSingle" class="btn btn-primary">Run Single Simulation</button>
+                    <button id="btnSimBatch" class="btn btn-gradient">Predict Landing Area (Mass Bracket)</button>
+                    <button id="btnSimWeekly" class="btn btn-secondary">Predict 7-Day Outlook (Full Stack)</button>
+                </div>
+            </div>
+
+            <!-- DODS Downloader Tab -->
+            <div class="tab-content hidden" id="tab-dods">
+                 <div class="control-group">
+                    <h3>NOAA DODS Integration</h3>
+                    <p class="summary-text" style="color: #94a3b8; font-size: 0.8rem; margin-bottom: 0.8rem;">
+                        Pull a 3D meteorological volume array directly from GFS NOAA servers. It targets the <strong>Start Date</strong> set in the Launchpad tab. Be careful: too many slices will generate massive files and take minutes.
+                    </p>
+                    <label>Lat Boundary Window
+                        <input type="number" step="1.0" id="cfg-lat_range" value="40.0" title="+/- lat degrees around start pos">
+                    </label>
+                    <label>Lon Boundary Window
+                        <input type="number" step="1.0" id="cfg-lon_range" value="60.0" title="+/- lon degrees around start pos">
+                    </label>
+                    <label>Days of Data
+                        <input type="number" step="1.0" id="cfg-download_days" value="1.0" title="1 day = 8 array time slices">
+                    </label>
+                    <button id="btnDownloadForecast" class="btn btn-secondary" style="margin-top:1rem; background-color: rgba(59, 130, 246, 0.2);">Fetch Target Forecast</button>
+                </div>
+                <div id="dods-result" style="color: #10b981; font-size: 0.8rem; font-weight: 500;"></div>
+            </div>
+
+            <!-- Weekly Outlook Tab -->
+            <div class="tab-content hidden" id="tab-weekly">
+                <h3>7-Day Trajectory Maps</h3>
+                <p class="summary-text" style="margin-bottom: 1rem; color: #94a3b8; font-size: 0.85rem;">Select a valid day below to isolate those specific payload bracket simulations onto the main map. <br/>(Run the 7-Day Outlook in Launchpad first).</p>
+                <div id="weekly-days-container" style="display:flex; flex-direction:column; gap:0.5rem;">
+                     <p style="color:red; font-size: 0.8rem;">No weekly simulation generated yet.</p>   
+                </div>
+            </div>
+
+            <!-- Vault Tab -->
+            <div class="tab-content hidden" id="tab-vault">
+                <div class="control-group">
+                    <h3>Historical Data (Overlay)</h3>
+                    <input type="file" id="historicalUpload" accept=".csv" />
+                    <button id="btnUpload" class="btn btn-secondary" style="margin-top:0.5rem;">Load Real Track</button>
+                </div>
+                
+                <h3 style="margin-bottom:0.5rem; margin-top:2rem;">Saved Simulations Vault</h3>
+                <p class="summary-text" style="color: #94a3b8; font-size: 0.85rem; margin-bottom: 1rem;">Past executions export as Pandas CSV tracks automatically.</p>
+                
+                <div id="csv-vault-list" class="vault-list" style="display:flex; flex-direction:column; gap:0.5rem; max-height: 400px; overflow-y: auto;">
+                    <p style="color:#94a3b8; font-size: 0.8rem;">Fetching files...</p>
+                </div>
+            </div>
+            
+        </aside>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="/static/main.js"></script>
+</body>
+</html>

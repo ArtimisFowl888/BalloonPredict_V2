@@ -16,7 +16,7 @@ import sys
 from backports.datetime_fromisoformat import MonkeyPatch
 MonkeyPatch.patch_fromisoformat()   #Hacky solution for Python 3.6 to use ISO format Strings
 
-import config_earth
+import core.config_manager as config_earth
 
 class GFS:
     def __init__(self, centered_coord):
@@ -24,6 +24,8 @@ class GFS:
         self.centered_coord = centered_coord
         self.min_alt = config_earth.simulation['min_alt']
         self.start_time = config_earth.simulation['start_time']
+        if isinstance(self.start_time, str):
+            self.start_time = datetime.datetime.fromisoformat(self.start_time)
         self.sim_time = config_earth.simulation['sim_time']
         #self.hours3 = config_earth.netcdf_gfs['hours3']
 
@@ -35,8 +37,15 @@ class GFS:
 
         time_arr = self.file.variables['time']
 
-        #Manually add time units, not imported with units formatted in saveNETCDF.py
-        self.time_convert = netCDF4.num2date(time_arr[:], units="days since 0001-01-01", has_year_zero=True)
+        # Use actual units from the file if available, falling back to legacy for backwards compatibility
+        units = getattr(time_arr, 'units', "days since 0001-01-01")
+        calendar = getattr(time_arr, 'calendar', 'standard')
+        
+        try:
+            self.time_convert = netCDF4.num2date(time_arr[:], units=units, calendar=calendar)
+        except:
+            # Fallback for older cftime versions or specific legacy formats
+            self.time_convert = netCDF4.num2date(time_arr[:], units=units, calendar=calendar, has_year_zero=True)
 
 
         #Determine Index values from netcdf4 subset
@@ -97,10 +106,7 @@ class GFS:
         print()
 
         if not desired_simulation_end_time <= self.time_convert[self.end_time_idx]:
-            print(colored("Desired simulation run time of " + str(self.sim_time)  +
-            " hours is out of bounds of downloaded forecast. " +
-            "Check simulation start time and/or download a new forecast.", "red"))
-            sys.exit()
+            raise ValueError(f"Desired simulation run time of {self.sim_time} hours is out of bounds of downloaded forecast.")
 
 
     def determineRanges(self,netcdf_ranges):

@@ -15,7 +15,7 @@ import os
 import GFS
 import ERA5
 import radiation
-import config_earth
+import core.config_manager as config_earth
 
 
 if not os.path.exists('trajectories'):

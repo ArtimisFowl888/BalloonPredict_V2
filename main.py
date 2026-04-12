@@ -28,7 +28,7 @@ import xarray as xr
 from netCDF4 import Dataset
 
 import radiation
-import config_earth
+import core.config_manager as config_earth
 import windmap
 
 if not os.path.exists('trajectories'):

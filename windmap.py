@@ -14,7 +14,7 @@ from matplotlib import ticker
 from termcolor import colored
 from scipy.interpolate import CubicSpline
 import fluids
-import config_earth
+import core.config_manager as config_earth
 from datetime import datetime, timedelta
 import sys
 
