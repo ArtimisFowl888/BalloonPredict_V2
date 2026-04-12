@@ -1,7 +1,24 @@
-// Initialize Map
+// Initialize Map — Hybrid Satellite with labels
 const map = L.map('map').setView([34.60, -106.80], 5);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+
+// Layer 1: ESRI World Imagery (satellite base)
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Imagery &copy; Esri &mdash; Esri, Maxar, Earthstar Geographics',
+    maxZoom: 19
+}).addTo(map);
+
+// Layer 2: ESRI World Transportation — streets, highways, roads
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Roads &copy; Esri',
+    maxZoom: 19,
+    opacity: 0.8
+}).addTo(map);
+
+// Layer 3: ESRI World Boundaries & Places — state/country borders + city/place labels
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Boundaries &copy; Esri',
+    maxZoom: 19,
+    opacity: 0.9
 }).addTo(map);
 
 // Chart Instance Tracking
@@ -158,48 +175,55 @@ function plotResultsOnMap(simulations) {
     }
 }
 
-function updateChart(simulations) {
+// Decimate an array to at most maxPts points (evenly spaced)
+function decimate(arr, maxPts = 300) {
+    if (arr.length <= maxPts) return arr;
+    const step = Math.ceil(arr.length / maxPts);
+    return arr.filter((_, i) => i % step === 0);
+}
+
+// ── Single simulation: Altitude + Ti + Tatm, decimated ──────────────────────
+function updateChartSingle(simulations) {
     const ctx = document.getElementById('telemetryChart').getContext('2d');
-    
-    if (chartInstance) {
-        chartInstance.destroy();
-    }
-    
+    if (chartInstance) chartInstance.destroy();
     if (simulations.length === 0) return;
-    
-    // We will plot the first simulation in detail (Altitude + temps)
-    // If batch, plotting all altitudes gets messy with standard axes, so we'll just plot Altitude for all, 
-    // or detailed data for the main one. Let's do detail for the first one only for simplicity and clarity.
-    
-    const primary = simulations[0];
-    const labels = primary.timestamps.map(ts => new Date(ts).toLocaleTimeString());
-    
+
+    const sim = simulations[0];
+    const labels = decimate(sim.timestamps, 300)
+        .map(ts => new Date(ts).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}));
+
     const datasets = [
         {
             label: 'Altitude (m)',
-            data: primary.altitudes,
+            data: decimate(sim.altitudes, 300),
             borderColor: '#ec4899',
             backgroundColor: 'transparent',
-            yAxisID: 'yAlt',
-            tension: 0.4
+            borderWidth: 2,
+            pointRadius: 0,
+            tension: 0.3,
+            yAxisID: 'yAlt'
         },
         {
-            label: 'Internal Env Temp (Ti) [K]',
-            data: primary.T_i,
+            label: 'T_i (K)',
+            data: decimate(sim.T_i, 300),
             borderColor: '#f59e0b',
             backgroundColor: 'transparent',
-            yAxisID: 'yTemp',
-            borderDash: [5, 5],
-            tension: 0.4
+            borderWidth: 1.5,
+            pointRadius: 0,
+            borderDash: [5, 4],
+            tension: 0.3,
+            yAxisID: 'yTemp'
         },
         {
-            label: 'External Air Temp (Tatm) [K]',
-            data: primary.T_atm,
+            label: 'T_atm (K)',
+            data: decimate(sim.T_atm, 300),
             borderColor: '#3b82f6',
             backgroundColor: 'transparent',
-            yAxisID: 'yTemp',
-            borderDash: [2, 2],
-            tension: 0.4
+            borderWidth: 1.5,
+            pointRadius: 0,
+            borderDash: [2, 3],
+            tension: 0.3,
+            yAxisID: 'yTemp'
         }
     ];
 
@@ -209,35 +233,108 @@ function updateChart(simulations) {
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            interaction: {
-                mode: 'index',
-                intersect: false,
-            },
+            animation: false,
+            interaction: { mode: 'index', intersect: false },
             color: '#cbd5e1',
             scales: {
                 x: {
-                    ticks: { color: '#cbd5e1', maxTicksLimit: 10 },
-                    grid: { color: 'rgba(255,255,255,0.05)' }
+                    ticks: { color: '#94a3b8', maxTicksLimit: 8, font: { size: 10 } },
+                    grid: { color: 'rgba(255,255,255,0.05)' },
+                    title: { display: true, text: 'Time (UTC)', color: '#64748b', font: { size: 10 } }
                 },
                 yAlt: {
                     type: 'linear',
                     display: true,
                     position: 'left',
-                    title: { display: true, text: 'Altitude (m)', color: '#ec4899' },
-                    ticks: { color: '#ec4899' },
-                    grid: { color: 'rgba(255,255,255,0.05)' }
+                    title: { display: true, text: 'Altitude (m)', color: '#ec4899', font: { size: 11 } },
+                    ticks: { color: '#ec4899', font: { size: 10 } },
+                    grid: { color: 'rgba(255,255,255,0.06)' }
                 },
                 yTemp: {
                     type: 'linear',
                     display: true,
                     position: 'right',
-                    title: { display: true, text: 'Temperature (K)', color: '#f59e0b' },
-                    ticks: { color: '#f59e0b' },
+                    title: { display: true, text: 'Temperature (K)', color: '#f59e0b', font: { size: 11 } },
+                    ticks: { color: '#f59e0b', font: { size: 10 } },
                     grid: { drawOnChartArea: false }
                 }
             },
             plugins: {
-                legend: { labels: { color: '#cbd5e1' } }
+                legend: { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } } },
+                tooltip: {
+                    callbacks: {
+                        label: c => c.dataset.yAxisID === 'yAlt'
+                            ? `${c.dataset.label}: ${Math.round(c.parsed.y).toLocaleString()} m`
+                            : `${c.dataset.label}: ${c.parsed.y.toFixed(1)} K`
+                    }
+                }
+            }
+        }
+    });
+}
+
+// ── Batch / weekly: altitude profiles for all masses co-plotted ───────────────
+function updateChartBatch(simulations) {
+    const ctx = document.getElementById('telemetryChart').getContext('2d');
+    
+    if (chartInstance) {
+        chartInstance.destroy();
+    }
+    
+    if (simulations.length === 0) return;
+    
+    // Use the longest simulation's timestamps as the x-axis labels
+    const longest = simulations.reduce((a, b) => a.timestamps.length >= b.timestamps.length ? a : b);
+    const decStep = Math.ceil(longest.timestamps.length / 300);
+    const labels = longest.timestamps
+        .filter((_, i) => i % decStep === 0)
+        .map(ts => new Date(ts).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}));
+    
+    const colors = ['#ec4899', '#8b5cf6', '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#06b6d4'];
+    
+    const datasets = simulations.map((sim, idx) => ({
+        label: `${sim.mass.toFixed(2)} kg`,
+        data: decimate(sim.altitudes, 300),
+        borderColor: colors[idx % colors.length],
+        backgroundColor: 'transparent',
+        borderWidth: 1.5,
+        pointRadius: 0,
+        tension: 0.3
+    }));
+
+    chartInstance = new Chart(ctx, {
+        type: 'line',
+        data: { labels, datasets },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            interaction: { mode: 'index', intersect: false },
+            color: '#cbd5e1',
+            scales: {
+                x: {
+                    ticks: { color: '#94a3b8', maxTicksLimit: 8, font: { size: 10 } },
+                    grid: { color: 'rgba(255,255,255,0.05)' },
+                    title: { display: true, text: 'Time (UTC)', color: '#64748b', font: { size: 10 } }
+                },
+                y: {
+                    type: 'linear',
+                    display: true,
+                    position: 'left',
+                    title: { display: true, text: 'Altitude (m)', color: '#94a3b8', font: { size: 11 } },
+                    ticks: { color: '#94a3b8', font: { size: 10 } },
+                    grid: { color: 'rgba(255,255,255,0.06)' }
+                }
+            },
+            plugins: {
+                legend: {
+                    labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } }
+                },
+                tooltip: {
+                    callbacks: {
+                        label: ctx => `${ctx.dataset.label}: ${Math.round(ctx.parsed.y).toLocaleString()} m`
+                    }
+                }
             }
         }
     });
@@ -257,7 +354,7 @@ document.getElementById('btnSimSingle').addEventListener('click', async () => {
         const d = await res.json();
         if(d.status === "success") {
             plotResultsOnMap(d.data);
-            updateChart(d.data);
+            updateChartSingle(d.data);
         }
     } catch(err) {
         alert("Simulation failed. Check backend logs.");
@@ -280,9 +377,7 @@ document.getElementById('btnSimBatch').addEventListener('click', async () => {
         const d = await res.json();
         if(d.status === "success") {
             plotResultsOnMap(d.data);
-            // Updating chart with just the first one or we could add all altitudes. 
-            // The map shows all variations clearly.
-            updateChart(d.data);
+            updateChartBatch(d.data);
         }
     } catch(err) {
         alert("Batch simulation failed. Check backend logs.");
@@ -394,7 +489,7 @@ document.getElementById('btnSimWeekly').addEventListener('click', async () => {
                 btn.addEventListener('click', () => {
                     clearMap();
                     plotResultsOnMap(dayData.simulations);
-                    updateChart(dayData.simulations);
+                    updateChartBatch(dayData.simulations);
                 });
                 container.appendChild(btn);
             });
