@@ -72,7 +72,7 @@ EarthSHAB_V2/
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/tkschuler/EarthSHAB.git
+git clone https://github.com/ArtimisFowl888/BalloonPredict_V2.git
 cd EarthSHAB
 ```
 
