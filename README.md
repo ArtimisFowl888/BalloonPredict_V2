@@ -6,6 +6,8 @@
 
 EarthSHAB V2 is an interactive web application for predicting the 3D flight trajectories of **solar high-altitude balloons (SHABs)** on Earth. It is a full modernization of the original [EarthSHAB](https://github.com/tkschuler/EarthSHAB) CLI toolset, rebuilt as a FastAPI-powered backend with a dynamic single-page frontend.
 
+The goal of this project is to speed up simulation run time and set up along with a web GUI to make the process easier and faster to get information for operational flight campaign planning.
+
 Solar balloons generate lift entirely from absorbed solar radiation — no helium, no onboard fuel. EarthSHAB models the thermal dynamics and couples them with NOAA GFS wind forecasts to predict complete 3D trajectories.
 
 ---
