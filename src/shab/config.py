@@ -25,7 +25,7 @@ import numpy as np
 
 from . import params
 from .forecast import iso, to_epoch
-from .params import ParameterError
+from .params import ParameterError, number
 
 PRESETS = ("shab", "earthshab")
 _BALLOON_KEYS = {"name", "launch", "lat", "lon", "elevation", "color"}
@@ -87,8 +87,13 @@ class Mission:
             raise ParameterError("step_s must be between 0.1 and 20 seconds.")
         if not (0 < self.hours <= 240 and self.output_s >= self.step_s):
             raise ParameterError("hours must be between 0 and 240, and output_s at least step_s.")
-        for name in (*self.parameters, *self.spread, *(k for b in self.balloons for k in b.overrides)):
+        if self.members < 0 or self.seed < 0:
+            raise ParameterError("members and seed must be 0 or more.")
+        for name in self.spread:
             params.check_name(name)
+        for name in (*self.parameters, *(k for b in self.balloons for k in b.overrides)):
+            if params.check_name(name) in params.LAUNCH_NAMES:  # it would lose to the balloon's own launch
+                raise ParameterError(f"{name} is not a parameter to override. Change the balloon's launch, lat, lon or elevation.")
 
     def base(self, balloon: Balloon) -> np.ndarray:
         """The nominal parameter row of one balloon, which trusts the forecast wind."""
@@ -105,6 +110,8 @@ class Mission:
 
     def rows(self, members: int = 0) -> np.ndarray:
         """Parameter rows ``[balloon * (1 + members)]``. Row 0 of each balloon is the nominal flight."""
+        if members < 0:
+            raise ParameterError("members must be 0 or more.")
         rng = np.random.default_rng(self.seed)
         blocks = []
         for balloon in self.balloons:
@@ -148,19 +155,23 @@ def load(path) -> Mission:
 def from_dict(raw: dict) -> Mission:
     """Build a mission from the parsed TOML (the dashboard sends the same structure as JSON)."""
     _only(raw, {"preset", "forecast", "simulation", "parameters", "monte_carlo", "balloon"}, "mission")
-    simulation = dict(raw.get("simulation", {}))
+    simulation = raw.get("simulation", {})
     _only(simulation, {"hours", "step_s", "output_s"}, "[simulation]")
     monte_carlo = dict(raw.get("monte_carlo", {}))
     _only(monte_carlo, {"members", "seed", "spread"}, "[monte_carlo]")
     spread = {**DEFAULT_SPREAD, **{k: _spread(k, v) for k, v in monte_carlo.pop("spread", {}).items()}}
     forecast = raw.get("forecast", {})
     _only(forecast, {"file"}, "[forecast]")
+    if isinstance(raw.get("balloon"), dict):
+        raise ParameterError("Write [[balloon]] in double brackets, one block per balloon.")
     return Mission(
         balloons=[_balloon(b, i) for i, b in enumerate(raw.get("balloon", []))],
-        parameters={params.check_name(k): float(v) for k, v in raw.get("parameters", {}).items()},
+        parameters={params.check_name(k): number(v, k) for k, v in raw.get("parameters", {}).items()},
         preset=raw.get("preset", "shab"),
         forecast_file=forecast.get("file", ""),
-        spread=spread, **simulation, **monte_carlo,
+        spread=spread,
+        **{k: number(v, k) for k, v in simulation.items()},
+        **{k: number(v, k, int) for k, v in monte_carlo.items()},
     )
 
 
@@ -171,18 +182,21 @@ def _balloon(raw: dict, index: int) -> Balloon:
         raise ParameterError(f"{label} is missing {', '.join(sorted(missing))}.")
     try:
         launch = to_epoch(raw["launch"])
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, AttributeError):  # AttributeError: a TOML date without a time
         raise ParameterError(f"{label}: launch time '{raw['launch']}' is not like 2026-06-21T14:00:00Z.") from None
-    overrides = {params.check_name(k): float(v) for k, v in raw.items() if k not in _BALLOON_KEYS}
-    return Balloon(str(label), launch, float(raw["lat"]), float(raw["lon"]), float(raw["elevation"]), overrides)
+    lat, lon, elevation = (number(raw[k], f"{label}: {k}") for k in ("lat", "lon", "elevation"))
+    overrides = {params.check_name(k): number(v, f"{label}: {k}") for k, v in raw.items() if k not in _BALLOON_KEYS}
+    return Balloon(str(label), launch, lat, lon, elevation, overrides)
 
 
 def _spread(name: str, raw) -> Spread:
     params.check_name(name)
     if isinstance(raw, dict):
         _only(raw, {"std", "half"}, f"spread of {name}")
-        return Spread(**{k: abs(float(v)) for k, v in raw.items()})
-    return Spread(std=abs(float(raw)))
+        if len(raw) != 1:
+            raise ParameterError(f"Give the spread of {name} as either std or half.")
+        return Spread(**{k: abs(number(v, f"spread of {name}")) for k, v in raw.items()})
+    return Spread(std=abs(number(raw, f"spread of {name}")))
 
 
 def _only(raw: dict, allowed: set[str], where: str):

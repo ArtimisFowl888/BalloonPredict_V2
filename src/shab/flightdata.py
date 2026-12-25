@@ -8,6 +8,7 @@ columns are found by name (``T_internal_C``, ``T_surface_K``, ...) or named by t
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -50,7 +51,10 @@ class Track:
 
 def _read(source, columns: dict[str, str] | None) -> tuple[pd.DataFrame, dict[str, str]]:
     """The table sorted by time (as ``_t``, epoch seconds) and the column used for each quantity."""
-    table = pd.read_csv(source, skipinitialspace=True)
+    try:
+        table = pd.read_csv(source, skipinitialspace=True)
+    except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as exc:
+        raise FlightDataError(f"The file could not be read as a CSV table: {str(exc).strip()}") from None
     found = {c.strip().lower(): c for c in table.columns}
     names = {key: next((found[a] for a in options if a in found), None) for key, options in _ALIASES.items()}
     for sensor in SENSORS:
@@ -77,10 +81,13 @@ def _read(source, columns: dict[str, str] | None) -> tuple[pd.DataFrame, dict[st
 
 def _kelvin(values: pd.Series, column: str) -> np.ndarray:
     values = pd.to_numeric(values, errors="coerce").to_numpy(float)
-    if column.lower().endswith("_f"):
+    unit = re.search(r"[_\W]([cfk])\W*$", column.lower())  # "T_internal_F", "Probe 1 (°F)"
+    unit = unit and unit[1]
+    if unit == "f":
         return (values - 32) / 1.8 + KELVIN
     # Celsius unless the name or the size of the numbers says kelvin.
-    return values if column.lower().endswith("_k") or np.nanmedian(values) > 150 else values + KELVIN
+    known = values[np.isfinite(values)]
+    return values if unit == "k" or (len(known) and np.median(known) > 150) else values + KELVIN
 
 
 def _sensors(table: pd.DataFrame, names: dict[str, str]) -> SensorLog:
@@ -103,9 +110,10 @@ def read_track(source, columns: dict[str, str] | None = None) -> Track:
     gps = table[["_t", names["lat"], names["lon"], names["alt"]]].apply(pd.to_numeric, errors="coerce").dropna()
     t, lat, lon, alt = gps.to_numpy(float).T
     if len(t) >= 5:
-        # A bad fix stands far from the median of its neighbours.
+        # A bad fix stands further from the median of its neighbours than a balloon could have moved.
         middle = pd.Series(alt).rolling(5, center=True, min_periods=3).median().to_numpy()
-        good = np.abs(alt - middle) < 3000
+        far = np.abs(alt - middle) > np.minimum(500 + 10 * np.gradient(t), 3000)
+        good = ~far & ~((alt == 0) & (middle > 50))  # trackers report 0 when they have no height
         t, lat, lon, alt = t[good], lat[good], lon[good], alt[good]
     if len(t) < 2:
         raise FlightDataError("The track has fewer than two usable positions.")
@@ -136,4 +144,6 @@ def flown_part(track: Track) -> Track:
     peak = int(np.argmax(track.alt))
     down = track.alt[peak:]
     settled = peak + int(np.argmax(down <= down.min() + 30.0))
+    if track.time[settled] <= start:
+        raise FlightDataError("The track shows no flight: it never gains height.")
     return track.between(start, track.time[settled])

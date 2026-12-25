@@ -35,7 +35,8 @@ def load_cases(table: Path, forecasts: Path, cycle: str, preset: str, methods: s
     cases = []
     for _, row in pd.read_csv(table, dtype={"flight": str}).iterrows():
         files = sorted(forecasts.glob(f"{row.date}_{cycle}*.nc"))
-        if row.launch_method not in methods.split(",") or not isinstance(row.track_file, str) or not files:
+        disputed = "DISPUTED" in str(row.mass_note)  # flight 4.2: nobody is sure how many payloads it carried
+        if disputed or row.launch_method not in methods.split(",") or not isinstance(row.track_file, str) or not files:
             continue
         launch = to_epoch(f"{row.date}T{row.launch_time_utc_minus5.zfill(8)}-05:00")
         balloon = Balloon(row.flight, launch, row.pad_lat, row.pad_lng, float(row.launch_elev_m), {

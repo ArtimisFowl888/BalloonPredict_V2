@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>shab: solar balloon flight planner</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="static/vendor/leaflet.css">
+  <link rel="stylesheet" href="static/style.css">
+  <script src="static/vendor/leaflet.js" defer></script>
+  <script type="module" src="static/main.js"></script>
+</head>
+<body>
+  <header class="top">
+    <h1>shab <span>solar balloon flights</span></h1>
+    <nav id="modes" aria-label="What to do"></nav>
+    <div class="top-tools">
+      <span id="server-status" role="status"></span>
+      <label>Times <select id="clock"><option value="utc">UTC</option><option value="local">Local</option></select></label>
+      <label>Theme
+        <select id="theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    </div>
+  </header>
+
+  <div class="layout">
+    <form id="setup" aria-label="Setup" autocomplete="off" novalidate>
+      <div class="setup-scroll">
+        <section id="mode-panel" hidden></section>
+        <section id="forecast"></section>
+        <section id="balloons"></section>
+        <section id="simulation"></section>
+        <section id="model"></section>
+      </div>
+      <div class="run-bar">
+        <p id="message" role="alert" hidden></p>
+        <button id="run" type="submit" class="primary">Run</button>
+      </div>
+    </form>
+
+    <main id="results">
+      <section id="report" aria-label="Results"></section>
+      <div class="views">
+        <div class="map-box"><div id="map" role="region" aria-label="Map of tracks and landing areas"></div></div>
+        <section id="charts" aria-label="Altitude, temperature and climb rate over time"></section>
+      </div>
+      <section id="tables"></section>
+    </main>
+  </div>
+
+  <dialog id="download" aria-labelledby="download-title"></dialog>
+</body>
+</html>

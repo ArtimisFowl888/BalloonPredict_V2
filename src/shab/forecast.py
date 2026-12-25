@@ -11,6 +11,7 @@ and time sits together in memory. ``Forecast.load`` reads
 
 from __future__ import annotations
 
+import threading
 from collections import namedtuple
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -26,6 +27,7 @@ EARTH_RADIUS = 6_371_229.0  # the sphere GFS uses
 # What the compiled kernels see. Heights are geometric metres above sea level.
 Grid = namedtuple("Grid", "times lat0 dlat nlat lon0 dlon nlon lnp data orog")
 Z, U, V, T = 0, 1, 2, 3  # last axis of Grid.data
+NETCDF = threading.Lock()  # the NetCDF library crashes when two threads use it, even on different files
 
 _NAMES = {
     "time": ("time", "valid_time"),
@@ -137,7 +139,7 @@ class Forecast:
         """A smaller forecast covering the given ranges (epoch seconds for time)."""
         it = _cover(self.times, *map(to_epoch, time_range))
         iy = _cover(self.lats, *lat_range)
-        ix = _cover(self.lons, *(self.wrap_lon(x) for x in lon_range))
+        ix = _cover_lon(self.lons, *lon_range)
         return Forecast(
             self.times[it], self.levels_hpa, self.lats[iy], self.lons[ix],
             self.data[it][:, iy][:, :, ix].copy(),
@@ -154,7 +156,7 @@ class Forecast:
         if not path.exists():
             raise ForecastError(f"Forecast file not found: {path}")
         try:
-            with netCDF4.Dataset(path) as nc:
+            with NETCDF, netCDF4.Dataset(path) as nc:
                 return _read(nc, path, lat_range, lon_range, time_range)
         except OSError as exc:
             raise ForecastError(f"Could not read {path}: {exc}") from exc
@@ -189,6 +191,16 @@ def _cover(axis, lo, hi):
     return slice(a, b)
 
 
+def _cover_lon(lons, lo, hi):
+    """``_cover`` for longitudes in either convention, for example -10..10 or 350..370."""
+    if hi - lo >= 360.0:
+        return slice(0, len(lons))
+    width = (hi - lo) % 360.0
+    center = 0.5 * (lons[0] + lons[-1])
+    middle = center + (lo + 0.5 * width - center + 180.0) % 360.0 - 180.0  # the turn nearest the grid
+    return _cover(lons, middle - 0.5 * width, middle + 0.5 * width)
+
+
 def _find(nc, key, required=True):
     for name in _NAMES[key]:
         if name in nc.variables:
@@ -213,6 +225,11 @@ def _read(nc, path, lat_range, lon_range, time_range) -> Forecast:
     lats = np.asarray(_find(nc, "lat")[:], float)
     lons = np.asarray(_find(nc, "lon")[:], float)
     u = _find(nc, "u")
+    if u.ndim != 4:
+        raise ForecastError(f"{path.name}: wind should be [time, level, latitude, longitude], not [{', '.join(u.dimensions)}].")
+    for axis in (lats, lons):
+        if len(axis) < 2 or not np.allclose(np.diff(axis), axis[1] - axis[0], rtol=0.01):
+            raise ForecastError(f"{path.name} is not on a regular latitude-longitude grid.")
     height = _find(nc, "height", required=False)
     geopotential = None if height is not None else _find(nc, "geopotential")
     temperature = _find(nc, "t", required=False)
@@ -221,7 +238,10 @@ def _read(nc, path, lat_range, lon_range, time_range) -> Forecast:
     lats = lats[order_y]
 
     # Older files store the whole globe with everything outside a box masked out.
-    probe = np.ma.getmaskarray(u[:, len(levels) // 2])
+    for k in sorted(range(len(levels)), key=lambda k: abs(k - len(levels) // 2)):
+        probe = np.ma.getmaskarray(u[:, k])
+        if not probe.all():  # this level was not skipped
+            break
     keep_t, keep_y, keep_x = (~probe.all(axis=ax) for ax in ((1, 2), (0, 2), (0, 1)))
     if not keep_t.any():
         raise ForecastError(f"{path.name} contains no wind data.")
@@ -235,8 +255,7 @@ def _read(nc, path, lat_range, lon_range, time_range) -> Forecast:
         s = _cover(lats, *lat_range)
         lats, sy = lats[s], slice(sy.start + s.start, sy.start + s.stop)
     if lon_range is not None:
-        lo, hi = (lons[0] + (x - lons[0]) % 360.0 for x in lon_range)
-        s = _cover(lons, lo, hi)
+        s = _cover_lon(lons, *lon_range)
         lons, sx = lons[s], slice(sx.start + s.start, sx.start + s.stop)
     if lons[0] >= 180:
         lons = lons - 360.0
@@ -256,6 +275,10 @@ def _read(nc, path, lat_range, lon_range, time_range) -> Forecast:
         return np.moveaxis(a[:, order_k][:, :, flip], 1, 3)
 
     z = field4(height) if height is not None else field4(geopotential) / G0
+    known = np.flatnonzero(~np.isnan(z).all(axis=(0, 1, 2)))  # beyond these there is no height to go by
+    if not len(known):
+        raise ForecastError(f"{path.name} contains no heights.")
+    order_k, z = order_k[known[0]:known[-1] + 1], z[..., known[0]:known[-1] + 1]
     uu, vv = field4(u), field4(_find(nc, "v"))
     lnp = np.log(levels[order_k] * 100.0)
     z = _fill_levels(z, lnp)
@@ -321,7 +344,7 @@ def write_forecast(path, times, levels_hpa, lats, lons, gh, t, u, v, orog=None, 
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(path.name + ".part")
-    with netCDF4.Dataset(partial, "w") as nc:
+    with NETCDF, netCDF4.Dataset(partial, "w") as nc:
         nc.Conventions = "CF-1.8"
         nc.created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         for key, value in (attrs or {}).items():

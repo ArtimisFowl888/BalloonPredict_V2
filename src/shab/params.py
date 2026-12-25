@@ -49,6 +49,7 @@ SPECS: tuple[Spec, ...] = (
     Spec("vent_altitude", 60_000.0, "m", "heat", "Altitude above which the vent is open", 0.0, 60_000),
     # ---- launch method ------------------------------------------------------------
     Spec("helium_lift", 0.0, "kg", "launch_method", "Extra lift at release from helium added to the envelope", 0.0, 100),
+    Spec("preheat", 10.0, "min", "launch_method", "How long the filled balloon stands in the sun before it is released", 0.0, 120),
     Spec("tow_altitude", 0.0, "m", "launch_method", "Altitude where a helium tow balloon bursts; 0 = no tow", 0.0, 40_000),
     Spec("tow_speed", 5.0, "m/s", "launch_method", "Climb rate under the tow balloon", 0.5, 15),
     # ---- surroundings -------------------------------------------------------------
@@ -93,6 +94,14 @@ def check_name(name: str) -> str:
         hint = f" Did you mean '{close[0]}'?" if close else " Run 'shab params' for the list."
         raise ParameterError(f"Unknown parameter '{name}'.{hint}")
     return name
+
+
+def number(raw, label: str, kind=float):
+    """``raw`` as a number, or an error that says which entry is wrong."""
+    try:
+        return kind(raw)
+    except (TypeError, ValueError, OverflowError):
+        raise ParameterError(f"{label} = {raw!r} is not a number.") from None
 
 
 def make(values: dict[str, float] | None = None, n: int = 1) -> np.ndarray:

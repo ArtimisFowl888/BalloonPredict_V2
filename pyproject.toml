@@ -31,7 +31,7 @@ shab = "shab.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-shab = ["presets/*.toml", "web/static/*"]
+shab = ["presets/*.toml", "web/static/*", "web/static/vendor/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

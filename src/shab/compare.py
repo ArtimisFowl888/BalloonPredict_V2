@@ -18,12 +18,13 @@ from scipy.optimize import least_squares
 
 from . import engine, params, physics
 from .config import Balloon, Mission
-from .flightdata import KELVIN, SENSORS, SensorLog, Track, flown_part
-from .forecast import EARTH_RADIUS, Forecast
+from .flightdata import KELVIN, SENSORS, FlightDataError, SensorLog, Track, flown_part
+from .forecast import EARTH_RADIUS, Forecast, ForecastError, iso
 from .simulate import Flight, fly, profile, run
 
 ALTITUDE_SIGMA_M = 500.0     # how closely the fit tries to match altitude ...
 TEMPERATURE_SIGMA_K = 3.0    # ... and temperature
+SMOOTHING_S = 120.0          # climb rate comes from fixes up to this far either side
 _COL = {name: i for i, name in enumerate(engine.FIELDS)}
 
 
@@ -37,8 +38,43 @@ def replay(rows: np.ndarray, forecast: Forecast, track: Track, step_s: float = 5
     """Model state along a measured track: ``[row, track point, field]``."""
     out = np.full((len(rows), len(track.time), engine.NF), np.nan)
     lon = forecast.lons[0] + (track.lon - forecast.lons[0]) % 360.0
-    engine.follow(rows, forecast.grid, step_s, track.time, track.lat, lon, track.alt, out)
+    with engine.LOCK:
+        engine.follow(rows, forecast.grid, step_s, track.time, track.lat, lon, track.alt, _climb(track), out)
     return out
+
+
+def _climb(track: Track) -> np.ndarray:
+    """Climb rate at each fix from a straight line through its neighbours.
+
+    Cooling depends strongly on climb rate, so one bad fix would otherwise chill the model by tens of degrees.
+    """
+    t, z = track.time, track.alt
+    out = np.empty(len(t))
+    for i in range(len(t)):
+        near = np.abs(t - t[i]) <= SMOOTHING_S
+        near[max(i - 1, 0):i + 2] = True
+        out[i] = np.polyfit(t[near] - t[i], z[near], 1)[0]
+    return out
+
+
+def flown_track(track: Track, mission: Mission, balloon: Balloon, forecast: Forecast) -> Track:
+    """The flown part of a track, checked against the mission and forecast it is to be compared with.
+
+    Outside its area and time a forecast just repeats its edge values, which would pass unnoticed.
+    """
+    flown = flown_part(track)
+    begin, end = balloon.launch, balloon.launch + mission.hours * 3600
+    if flown.time[-1] <= begin or flown.time[0] >= end:
+        raise FlightDataError(f"The track ({iso(flown.time[0])} to {iso(flown.time[-1])}) and the simulated flight of "
+                              f"{balloon.name} ({iso(begin)} to {iso(end)}) are not at the same time.")
+    forecast.check_covers(flown.lat[0], flown.lon[0], begin)
+    if flown.time[-1] > forecast.times[-1] + 3600:
+        raise ForecastError(f"The forecast ends at {iso(forecast.times[-1])}, but the balloon flew until "
+                            f"{iso(flown.time[-1])}. Download a longer one.")
+    lon = forecast.lons[0] + (flown.lon - forecast.lons[0]) % 360.0
+    if not (np.all((flown.lat > forecast.lats[0]) & (flown.lat < forecast.lats[-1])) and np.all(lon < forecast.lons[-1])):
+        raise ForecastError("The balloon flew out of the forecast area. Download a wider one.")
+    return flown
 
 
 def implied_internal_temperature(row, track: Track, state: np.ndarray) -> np.ndarray:
@@ -46,13 +82,13 @@ def implied_internal_temperature(row, track: Track, state: np.ndarray) -> np.nda
 
     Independent of the thermal model, but only as good as the mass and working volume given.
     """
-    smooth = lambda a: pd.Series(a).rolling(7, center=True, min_periods=1).mean().to_numpy()  # noqa: E731
-    climb = np.gradient(smooth(track.alt), track.time)
+    climb = state[:, _COL["climb"]]
     t_air, pressure = state[:, _COL["T_air"]], state[:, _COL["pressure"]]
     rho = pressure / (physics.R_AIR * t_air)
     cd = np.where(climb > 0, row["drag_ascent"], row["drag_descent"])
     drag = 0.5 * rho * cd * np.pi / 4 * row["diameter"] ** 2 * climb * np.abs(climb)
-    mass = row["envelope_mass"] + row["payload_mass"] + drag / physics.G0
+    helium = row["helium_lift"] * pressure / pressure[0]
+    mass = row["envelope_mass"] + row["payload_mass"] - helium + drag / physics.G0
     volume = row["volume_factor"] * np.pi / 6 * row["diameter"] ** 3
     inverse = 1.0 / t_air - mass * physics.R_AIR / (pressure * volume)
     return np.where(inverse > 1 / 600.0, 1.0 / np.maximum(inverse, 1e-6), np.nan)
@@ -75,7 +111,7 @@ def compare(mission: Mission, track: Track, sensors: SensorLog | None = None,
         raise params.ParameterError(f"No balloon called '{balloon}' in the mission.")
     result = run(mission.with_(balloons=[chosen]), forecast, members=0)
     flight, forecast = result.nominal[chosen.name], result.forecast
-    flown = flown_part(track)
+    flown = flown_track(track, mission, chosen, forecast)
     row = mission.base(chosen)
     state = replay(row, forecast, flown)[0]
     readings = {**track.sensors.readings, **(sensors.readings if sensors else {})}
@@ -166,14 +202,16 @@ def fit(cases: list[Case], names: list[str], prior: float = 0.3) -> Fit:
     ``prior`` is how far, as a fraction, each value may comfortably move from where it
     starts. It keeps parameters the data cannot tell apart from running off to extremes.
     """
+    names = list(dict.fromkeys(names))
     specs = [params.BY_NAME[params.check_name(n)] for n in names]
-    if not specs:
-        raise params.ParameterError("Name at least one parameter to tune.")
+    if not specs or set(names) & set(params.LAUNCH_NAMES):
+        raise params.ParameterError("Name at least one parameter to tune, other than the launch itself.")
     start = np.array([float(cases[0].mission.base(cases[0].balloon)[n][0]) for n in names])
     low, high = np.array([s.low for s in specs]), np.array([s.high for s in specs])
-    width = np.maximum(prior * np.abs(start), 1e-3 * (high - low))
+    # A value that starts at zero has no size of its own, so its range sets the scale.
+    width = np.where(start == 0, prior * (high - low), np.maximum(prior * np.abs(start), 1e-3 * (high - low)))
     step = np.where(start + 0.05 * width > high, -0.05, 0.05) * width
-    flown = [flown_part(c.track) for c in cases]
+    flown = [flown_track(c.track, c.mission, c.balloon, c.forecast) for c in cases]
 
     def misfit(trials: np.ndarray) -> np.ndarray:
         """Scaled residuals ``[trial, residual]`` of all flights, one trial per row of values."""
@@ -193,7 +231,8 @@ def fit(cases: list[Case], names: list[str], prior: float = 0.3) -> Fit:
         r = misfit(np.vstack([x, x + np.diag(step)]))
         return np.vstack([((r[1:] - r[0]) / step[:, None]).T, np.diag(1 / width)])
 
-    solution = least_squares(residuals, np.clip(start, low + 1e-9, high - 1e-9), jacobian,
+    # Begin a little inside the bounds: from the edge itself the solver never gets moving.
+    solution = least_squares(residuals, np.clip(start, low + 0.05 * width, high - 0.05 * width), jacobian,
                              bounds=(low, high), x_scale=width, loss="soft_l1", max_nfev=30)
     rms = lambda x: float(np.sqrt((misfit(x[None]) ** 2).mean()))  # noqa: E731
     covariance = np.linalg.inv(solution.jac.T @ solution.jac)

@@ -8,6 +8,7 @@ parameters (``params.DTYPE``) and a ``forecast.Grid``.
 from __future__ import annotations
 
 import math
+import threading
 
 import numpy as np
 from numba import njit, prange
@@ -32,6 +33,7 @@ STATUS_TEXT = {
     NEVER_LAUNCHED: "never became buoyant",
 }
 LANDING_FIELDS = ("time", "lat", "lon", "alt", "speed")
+LOCK = threading.Lock()  # hold while calling fly or follow: some Numba thread layers abort when two callers overlap
 
 
 @njit(cache=True)
@@ -123,6 +125,18 @@ def air_at(p, grid, t, lat, lon, z, it, k):
 
 
 @njit(cache=True)
+def held_in_the_sun(p, dt, seconds, t, lat, lon, z, t_air, pressure):
+    """(surface, internal) temperature of a balloon that filled with outside air and then stood on the ground."""
+    g = ph.gravity(z)
+    cosz, distance = ph.sun(t, lat, lon)
+    sunlight, infrared, _ = ph.absorbed_radiation(p, z, t_air, pressure, cosz, distance, z)
+    t_surface = t_inside = t_air
+    for _ in range(int(seconds / dt)):
+        t_surface, t_inside, _, _, _ = ph.heat_step(p, dt, t_surface, t_inside, t_air, pressure, g, 0.0, z, sunlight, infrared)
+    return t_surface, t_inside
+
+
+@njit(cache=True)
 def fly_one(p, grid, dt, max_seconds, every, seed, out, landing):
     """Fly one balloon. Fills ``out[sample, field]`` and ``landing``; returns a status code."""
     np.random.seed(seed)
@@ -136,8 +150,10 @@ def fly_one(p, grid, dt, max_seconds, every, seed, out, landing):
     t_surface = t_inside = t_air
     err_u, err_v = np.random.normal(), np.random.normal()  # in units of the typical error
     err_age = 0.0
-    towed = p.tow_altitude > z
+    towed = p.tow_altitude > max(z, 0.0)  # 0 means no tow, also at a site below sea level
     airborne = towed
+    if not towed:
+        t_surface, t_inside = held_in_the_sun(p, dt, 60.0 * p.preheat, t, lat, lon, z, t_air, launch_pressure)
     steps, stride = int(max_seconds / dt), max(int(round(every / dt)), 1)
 
     for n in range(steps + 1):
@@ -176,7 +192,7 @@ def fly_one(p, grid, dt, max_seconds, every, seed, out, landing):
 
         if towed:
             # The envelope hangs empty until the tow balloon bursts, then fills with outside air.
-            v, t_inside = p.tow_speed, t_air
+            v, t_surface, t_inside = p.tow_speed, new_surface, t_air
             towed = z < p.tow_altitude
         else:
             t_surface, t_inside = new_surface, new_inside
@@ -210,27 +226,23 @@ def fly(params, grid, dt, max_seconds, every, seeds, out, landing, status):
 
 
 @njit(cache=True)
-def follow_one(p, grid, dt, track_t, track_lat, track_lon, track_z, out):
+def follow_one(p, grid, dt, track_t, track_lat, track_lon, track_z, track_v, out):
     """Temperatures along a measured track, sampled at the track's own times."""
     it = k = 0
     j = 0
     t = track_t[0]
     _, _, t_air, launch_pressure, it, k = air_at(p, grid, t, track_lat[0], track_lon[0], track_z[0], it, k)
-    t_surface = t_inside = t_air
-    # Let the balloon warm up at the first point until its temperatures settle.
-    warm_up = 1800.0
-    clock = -warm_up
+    t_surface, t_inside = held_in_the_sun(p, dt, 60.0 * p.preheat, t, track_lat[0], track_lon[0], track_z[0], t_air, launch_pressure)
+    now = track_t[0]
     ground = track_z.min()
     while j < len(track_t):
-        moving = clock >= 0.0
-        now = track_t[0] + max(clock, 0.0)
         i = bracket(track_t, now, j - 1)
         span = track_t[i + 1] - track_t[i]
         w = min(max((now - track_t[i]) / span, 0.0), 1.0)
         z = (1 - w) * track_z[i] + w * track_z[i + 1]
         lat = (1 - w) * track_lat[i] + w * track_lat[i + 1]
         lon = (1 - w) * track_lon[i] + w * track_lon[i + 1]
-        v = (track_z[i + 1] - track_z[i]) / span if moving else 0.0
+        v = (1 - w) * track_v[i] + w * track_v[i + 1]
         u, vv, t_air, pressure, it, k = air_at(p, grid, now, lat, lon, z, it, k)
         g = ph.gravity(z)
         cosz, distance = ph.sun(now, lat, lon)
@@ -238,7 +250,7 @@ def follow_one(p, grid, dt, track_t, track_lat, track_lon, track_z, out):
         new_surface, new_inside, ir_out, q_air, q_inside = ph.heat_step(
             p, dt, t_surface, t_inside, t_air, pressure, g, v, z, sunlight, infrared
         )
-        while j < len(track_t) and moving and now >= track_t[j] - 0.5 * dt:
+        while j < len(track_t) and now >= track_t[j] - 0.5 * dt:
             row = out[j]
             row[0], row[1], row[2], row[3], row[4], row[5] = lat, lon, z, v, u, vv
             row[6], row[7], row[8], row[9] = t_surface, t_inside, t_air, pressure
@@ -247,10 +259,10 @@ def follow_one(p, grid, dt, track_t, track_lat, track_lon, track_z, out):
             row[16], row[17] = ph.skin_extremes(p, t_surface, t_inside, t_air, pressure, g, v, sunlight, infrared, beam)
             j += 1
         t_surface, t_inside = new_surface, new_inside
-        clock += dt
+        now += dt
 
 
 @njit(parallel=True, cache=True)
-def follow(params, grid, dt, track_t, track_lat, track_lon, track_z, out):
+def follow(params, grid, dt, track_t, track_lat, track_lon, track_z, track_v, out):
     for i in prange(len(params)):
-        follow_one(params[i], grid, dt, track_t, track_lat, track_lon, track_z, out[i])
+        follow_one(params[i], grid, dt, track_t, track_lat, track_lon, track_z, track_v, out[i])

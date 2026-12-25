@@ -41,6 +41,11 @@ class Flight:
     def __getitem__(self, field: str) -> np.ndarray:
         return self.samples[:, _COL[field]]
 
+    @property
+    def top(self) -> float:
+        """Highest altitude; the launch site for a flight that ended before its first sample."""
+        return float(self["alt"].max(initial=self.parameters["launch_elevation"]))
+
     def table(self) -> pd.DataFrame:
         """Everything a flight log would hold, with temperatures in Celsius."""
         return pd.DataFrame({
@@ -107,14 +112,20 @@ class Result:
         if not down:
             return out
         lat, lon, when = (np.array([d[k] for d in down]) for k in ("lat", "lon", "time"))
+        lon = lon[0] + _wrap(lon - lon[0])  # keeps landings either side of the date line together
         out["points"] = np.column_stack([lat, lon]).round(5).tolist()
         out["center"] = [float(lat.mean()), float(lon.mean())]
         out["time"] = dict(zip(("p10", "p50", "p90"), map(iso, np.percentile(when, (10, 50, 90)))))
         out["float_alt"] = dict(zip(("p10", "p50", "p90"), np.percentile(
-            [profile(f.time, f["alt"])["float_alt"] or f["alt"].max() for f in flights], (10, 50, 90)).round(0).tolist()))
+            [profile(f.time, f["alt"])["float_alt"] or f.top for f in flights], (10, 50, 90)).round(0).tolist()))
         if len(down) >= 10:
             out["ellipses"] = {str(p): landing_ellipse(lat, lon, p / 100) for p in (50, 90)}
         return out
+
+
+def _wrap(lon):
+    """Degrees east in -180..180."""
+    return (lon + 180.0) % 360.0 - 180.0
 
 
 def landing_ellipse(lat, lon, probability: float, points: int = 60) -> list[list[float]]:
@@ -151,9 +162,10 @@ def fly(rows: np.ndarray, forecast: Forecast, hours: float, step_s: float = 5.0,
     landing = np.full((len(rows), 5), np.nan)
     status = np.zeros(len(rows), np.int64)
     seeds = np.random.SeedSequence(seed).generate_state(len(rows)).astype(np.int64)
-    engine.fly(rows, forecast.grid, float(step_s), hours * 3600.0, stride * step_s, seeds, samples, landing, status)
+    with engine.LOCK:
+        engine.fly(rows, forecast.grid, float(step_s), hours * 3600.0, stride * step_s, seeds, samples, landing, status)
     for lon in (samples[..., _COL["lon"]], landing[:, 2]):
-        lon[:] = (lon + 180.0) % 360.0 - 180.0
+        lon[:] = _wrap(lon)
     return samples, landing, status
 
 

@@ -29,9 +29,8 @@ def _mission(args) -> config.Mission:
     mission = config.load(args.mission)
     if getattr(args, "forecast", None):
         mission.forecast_file = args.forecast
-    for name, value in _pairs(getattr(args, "set", None)).items():
-        mission.parameters[params.check_name(name)] = float(value)
-    return mission
+    changes = {name: params.number(value, name) for name, value in _pairs(args.set).items()}
+    return mission.with_(parameters={**mission.parameters, **changes})
 
 
 def _show(table: pd.DataFrame):
@@ -44,7 +43,7 @@ def cmd_run(args):
         mission = config.outlook(mission, args.days)
     if args.sweep:
         name, values = next(iter(_pairs([args.sweep]).items()))
-        mission = config.sweep(mission, name, [float(v) for v in values.split(",")])
+        mission = config.sweep(mission, name, [params.number(v, name) for v in values.split(",")])
     forecast = load_forecast(mission.forecast_file)
     begin = time.perf_counter()
     result = run(mission, forecast, args.members)

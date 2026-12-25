@@ -16,3 +16,4 @@ solar_constant = 1358
 sky_ir_floor = 50
 ground_temperature = 293
 ground_albedo = 0.20
+preheat = 0                    # it starts at air temperature

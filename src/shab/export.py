@@ -67,12 +67,22 @@ def landings(result: Result) -> pd.DataFrame:
             down = f.landing or {}
             rows.append({"balloon": name, "member": i + 1, "status": f.summary()["status"],
                          "time": iso(down["time"]) if down else None, "lat": down.get("lat"), "lon": down.get("lon"),
-                         "max_altitude_m": float(f["alt"].max())})
+                         "max_altitude_m": f.top})
     return pd.DataFrame(rows)
 
 
-def _safe(name: str) -> str:
-    return "".join(c if c.isalnum() or c in "-_=." else "_" for c in name)
+def _file_names(names) -> dict[str, str]:
+    """A safe file name for each balloon. No two are the same, also where upper and lower case are."""
+    out, used = {}, {"landings"}
+    for name in names:
+        safe = "".join(c if c.isalnum() or c in "-_=." else "_" for c in name)
+        unique, n = safe, 1
+        while unique.casefold() in used:
+            n += 1
+            unique = f"{safe}_{n}"
+        used.add(unique.casefold())
+        out[name] = unique
+    return out
 
 
 def write_all(result: Result, folder) -> list[Path]:
@@ -85,8 +95,9 @@ def write_all(result: Result, folder) -> list[Path]:
         (folder / name).write_text(content, encoding="utf-8")
         written.append(folder / name)
 
+    names = _file_names(result.nominal)
     for name, flight in result.nominal.items():
-        text(f"{_safe(name)}.csv", flight.table().to_csv(index=False, float_format="%.5f", lineterminator="\n"))
+        text(f"{names[name]}.csv", flight.table().to_csv(index=False, float_format="%.5f", lineterminator="\n"))
     if any(result.members.values()):
         text("landings.csv", landings(result).to_csv(index=False, lineterminator="\n"))
     text("summary.json", json.dumps(summary(result), indent=2))
