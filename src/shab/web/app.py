@@ -35,6 +35,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .. import config, engine, export, flightdata
+from ..aprs import AprsError
 from ..compare import Case, compare, fit, replay
 from ..config import Mission
 from ..flightdata import KELVIN, SENSORS, FlightDataError, SensorLog, Track, read_sensors, read_track, takeoff_time
@@ -42,6 +43,7 @@ from ..forecast import Forecast, ForecastError, iso, to_epoch
 from ..params import DTYPE, LAUNCH_NAMES, SPECS, ParameterError, make
 from ..simulate import MEMBER_OUTPUT_S, Flight, Result, load_forecast, run, warm_up
 from .downloads import Downloads
+from .live import Live
 from .missionfile import to_dict, to_toml
 
 STATIC = Path(__file__).parent / "static"
@@ -60,6 +62,7 @@ MAP_POINTS = 1_000
 # One heavy job at a time: a run already uses every core, and two would double the memory.
 WORK = threading.Lock()
 DOWNLOADS = Downloads()
+LIVE = Live()
 RESULTS: OrderedDict[str, Result] = OrderedDict()
 READY = {"ready": False, "error": ""}
 log = logging.getLogger("shab.web")
@@ -116,6 +119,7 @@ def _attachment(content, name: str, media_type: str) -> Response:
 @app.exception_handler(ParameterError)
 @app.exception_handler(ForecastError)
 @app.exception_handler(FlightDataError)
+@app.exception_handler(AprsError)
 async def _bad_input(_request, exc):
     return _json({"detail": str(exc)}, 400)
 
@@ -308,13 +312,17 @@ def mission_write(body: dict):
     return _attachment(to_toml(_mission(body)), "mission.toml", "application/toml")
 
 
+def _example_mission() -> Mission:
+    if EXAMPLE is None:
+        raise ParameterError("The example is not installed with this copy of shab.")
+    mission = config.load(EXAMPLE / "mission.toml")
+    mission.forecast_file = EXAMPLE_FORECAST
+    return mission
+
+
 @app.get("/api/example")
 def example():
-    mission = config.load(EXAMPLE / "mission.toml") if EXAMPLE else None
-    if mission is None:
-        raise ParameterError("The example is not installed with this copy of shab.")
-    mission.forecast_file = EXAMPLE_FORECAST
-    return _json({"mission": to_dict(mission), "note": ""})
+    return _json({"mission": to_dict(_example_mission()), "note": ""})
 
 
 @app.get("/api/example/track.csv")
@@ -429,7 +437,7 @@ EXPORTS = {
 
 @app.get("/api/results/{key}/{kind}")
 def export_result(key: str, kind: str):
-    result = RESULTS.get(key)
+    result = LIVE.result() if key == "live" else RESULTS.get(key)
     if result is None or kind not in EXPORTS:
         return _json({"detail": "This result is no longer kept. Run it again, then export."}, 404)
     write, suffix, media_type = EXPORTS[kind]
@@ -553,6 +561,46 @@ def flight_fit(mission: str = Form(), balloon: str = Form(), names: str = Form("
         forecast.check_covers(chosen.lat, chosen.lon, chosen.launch)
         found = fit([Case(plan, chosen, measured, temperatures, forecast)], wanted, prior)
     return _json({"table": found.table(), "misfit_before": found.rms_before, "misfit_after": found.rms_after, "toml": found.toml()})
+
+
+# ----------------------------------------------------------------- live tracking
+
+
+@app.post("/api/live/start")
+def live_start(body: dict):
+    """Follow balloons over APRS, or relive the example flight, and predict again every few minutes."""
+    plan = _example_mission() if body.get("source") == "replay" else _mission(body.get("mission"))
+    _check_size(plan)
+    with WORK:
+        forecast = _forecast(plan.forecast_file)
+    LIVE.start(plan, forecast, body, WORK, _example_track)
+    return _json(LIVE.state(_series))
+
+
+def _example_track() -> Track:
+    if EXAMPLE is None:
+        raise FlightDataError("The example is not installed with this copy of shab.")
+    return read_track(EXAMPLE / "track.csv")
+
+
+@app.post("/api/live/stop")
+def live_stop():
+    LIVE.stop()
+    return _json(LIVE.state(_series))
+
+
+@app.get("/api/live")
+def live_state(seen: str = ""):
+    return _json(LIVE.state(_series, seen))
+
+
+@app.post("/api/live/earlier")
+def live_earlier(balloon: str = Form(), track: UploadFile = File(), track_options: str = Form("")):
+    """Add positions from before tracking began, for example an aprs.fi export."""
+    if LIVE.tracker is None or not LIVE.tracker.running:
+        raise AprsError("Start tracking first, then add the earlier track.")
+    LIVE.tracker.remember(balloon, _track(track, track_options))
+    return _json(LIVE.state(_series))
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

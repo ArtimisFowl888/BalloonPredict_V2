@@ -50,6 +50,21 @@ def test_run_several_days_needs_a_forecast_that_long(capsys, mission_file):
     assert code == 1 and "A 2024-06-22" in err and "outside the forecast" in err
 
 
+def test_track_replays_a_flight(capsys, mission_file, track_file, tmp_path):
+    code, out, err = shab(capsys, "track", mission_file, "--replay", track_file, "--speed", 40_000, "--every", 60, "--members", 5, "--out", tmp_path / "out")
+    lines = [line for line in out.splitlines() if "Z A " in line]
+    assert (code, err) == (0, "") and ", lands 06-22T0" in lines[-1] and "5 of 5" in lines[-1]
+    assert (tmp_path / "out" / "summary.json").exists()
+
+
+def test_track_explains_what_is_missing(capsys, mission_file, monkeypatch):
+    monkeypatch.delenv("SHAB_APRSFI_KEY", raising=False)
+    for args, words in (([], "--call"), (["--call", "B=KI5ABC-7"], "'B'"), (["--call", "A="], "callsign"),
+                        (["--call", "A=KI5ABC-7", "--source", "aprs.fi"], "key")):
+        code, _, err = shab(capsys, "track", mission_file, *args)
+        assert code == 1 and words in err, err
+
+
 def test_compare(capsys, mission_file, track_file, tmp_path):
     code, out, _ = shab(capsys, "compare", mission_file, track_file, "--column", "T_internal=TC1 (F)",
                         "--set", "absorptivity=0.85", "--out", tmp_path / "table.csv")
