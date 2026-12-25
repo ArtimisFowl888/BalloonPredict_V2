@@ -23,6 +23,7 @@ from shab.flightdata import SensorLog, flown_part, read_track
 from shab.forecast import Forecast, to_epoch
 from shab.simulate import profile, run
 
+
 def launch_method(row) -> dict[str, float]:
     if row.launch_method == "Ast":  # towed up by a helium balloon that bursts
         return {"tow_altitude": row.ascent_end_elev_m, "tow_speed": row.ascent_rate_mps}
