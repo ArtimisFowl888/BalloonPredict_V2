@@ -178,3 +178,23 @@ def _only(raw: dict, allowed: set[str], where: str):
 
 def summary(mission: Mission) -> str:
     return "\n".join(f"{b.name}: {iso(b.launch)} from {b.lat:.4f}, {b.lon:.4f} at {b.elevation:.0f} m" for b in mission.balloons)
+
+
+# ------------------------------------------------------------- planning helpers
+
+
+def outlook(mission: Mission, days: int) -> Mission:
+    """The same launches repeated on ``days`` consecutive days, to compare launch days."""
+    return mission.with_(balloons=[
+        replace(b, name=f"{b.name} {iso(b.launch + 86_400 * d)[:10]}", launch=b.launch + 86_400 * d)
+        for d in range(days) for b in mission.balloons
+    ])
+
+
+def sweep(mission: Mission, name: str, values) -> Mission:
+    """Every balloon once per value of one parameter, for example a range of payload masses."""
+    params.check_name(name)
+    return mission.with_(balloons=[
+        replace(b, name=f"{b.name} {name}={v:g}", overrides={**b.overrides, name: float(v)})
+        for b in mission.balloons for v in values
+    ])
