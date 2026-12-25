@@ -18,7 +18,7 @@ export function openDownload() {
     lon: mean('lon'),
     start: new Date(first * 1000).toISOString().slice(0, 16),
     hours: Math.ceil((Math.max(...launches) - first) / 3600 + simulation.hours + 24 * days),
-    half_width: 8,
+    half_width: 12,
     step_hours: days ? 3 : 1,
     source: 'nomads',
   }
@@ -30,7 +30,7 @@ export function openDownload() {
 // One time step is about 100 MB of whole-globe fields on AWS, and 0.8 MB for 16 by 16 degrees on NOMADS.
 function size(source) {
   const steps = order.hours / order.step_hours + 2
-  const MB = steps * (source === 'aws' ? 97 : 0.8 * (order.half_width / 8) ** 2)
+  const MB = steps * (source === 'aws' ? 97 : 0.85 * (order.half_width / 8) ** 2)
   return MB > 950 ? `${plain(MB / 1000, 1)} GB` : `${plain(Math.max(MB, 5), 0)} MB`
 }
 

@@ -73,7 +73,7 @@ area = result.landing_area("SHAB14-V")           # points, 50 % and 90 % outline
 
 | Source | Data moved | Notes |
 |---|---|---|
-| `--source nomads` | a few tens of MB | Cut to the area around the launch. Holds about the last 10 days. Best in the field. |
+| `--source nomads` | about 30 MB, 1 to 3 minutes | Cut to the area around the launch. Holds about the last 10 days. Best in the field. |
 | `--source aws` | 1.4 to 2.4 GB | NOAA's archive serves the whole globe only. Has past years. Good for old flights. |
 | `--source auto` | either | Tries NOMADS first, then falls back to AWS. Avoid it on a phone link. The dashboard does not offer it. |
 

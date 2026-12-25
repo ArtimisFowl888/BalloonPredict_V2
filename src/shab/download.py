@@ -37,6 +37,7 @@ LEVELS_HPA = (1000, 975, 950, 925, 900, 850, 800, 750, 700, 650, 600, 550, 500, 
               350, 300, 250, 200, 150, 100, 70, 50, 40, 30, 20, 15, 10, 7, 5)
 HOURS_OFFERED = (*range(0, 121), *range(123, 385, 3))
 HOUR = 3600.0
+HALF_WIDTH = 12.0            # degrees; in a winter jet stream balloons drift more than 700 km
 CYCLE_SECONDS = 6 * HOUR
 CYCLES_TO_TRY = 8            # two days back, in case NOAA is late or has a gap
 NOMADS_KEEPS = 9 * 24 * HOUR
@@ -62,7 +63,7 @@ class _NotPublished(ForecastError):
 # ------------------------------------------------------------------ public API
 
 
-def download_gfs(lat: float, lon: float, start, hours: float = 24, *, half_width=8.0, cycle=None,
+def download_gfs(lat: float, lon: float, start, hours: float = 24, *, half_width=HALF_WIDTH, cycle=None,
                  source: str = "auto", out=None, step_hours: int | None = None,
                  workers: int | None = None, progress: Progress | None = None, session=None) -> Path:
     """Save the forecast around a launch and return the file's path.
@@ -82,7 +83,7 @@ def download_gfs(lat: float, lon: float, start, hours: float = 24, *, half_width
 
     src, run, steps, (levels, fields, orog) = _first_working(source, plan, fetch, session, progress)
     return write_forecast(
-        _output_path(out, run, lat, lon), [run.timestamp() + h * HOUR for h in steps], levels,
+        _output_path(out, run, steps, lat, lon), [run.timestamp() + h * HOUR for h in steps], levels,
         box.lats, box.lons, fields["HGT"], fields["TMP"], fields["UGRD"], fields["VGRD"], orog=orog,
         attrs={"source": f"GFS 0.25 deg, {_name(run)} cycle, from {src.label}", "cycle": iso(run.timestamp())},
     )
@@ -186,11 +187,12 @@ def _first_working(source: str, plan, use: Callable, session, progress: Progress
     raise ForecastError(" ".join(problems))
 
 
-def _output_path(out, run: datetime, lat: float, lon: float) -> Path:
+def _output_path(out, run: datetime, steps: list[int], lat: float, lon: float) -> Path:
+    """The name holds everything that sets one download apart, so that none overwrites another by surprise."""
     lon = (lon + 180) % 360 - 180
     place = f"{abs(lat):.2f}{'N' if lat >= 0 else 'S'}_{abs(lon):.2f}{'E' if lon >= 0 else 'W'}"
     out = Path("forecasts" if out is None else out)
-    return out if out.suffix and not out.is_dir() else out / f"gfs_{run:%Y%m%d_%H}_{place}.nc"
+    return out if out.suffix and not out.is_dir() else out / f"gfs_{run:%Y%m%d_%H}_f{steps[0]:03d}-{steps[-1]:03d}_{place}.nc"
 
 
 # ------------------------------------------------------------------------ HTTP

@@ -153,7 +153,7 @@ def test_download_holds_the_right_values_and_only_the_needed_hours(source, tmp_p
     noaa, seen = FakeNOAA(CYCLE), []
     path = download_gfs(34.6, -106.8, LAUNCH, 2, half_width=1, source=source, out=tmp_path, session=noaa,
                         progress=lambda *update: seen.append(update))
-    assert path == tmp_path / "gfs_20240620_12_34.60N_106.80W.nc"
+    assert path == tmp_path / "gfs_20240620_12_f002-005_34.60N_106.80W.nc"
     f = assert_true_to_source(path, [2, 3, 4, 5])
     assert (f.lats[0], f.lats[-1], f.lons[0], f.lons[-1]) == (33.5, 35.75, -108.0, -105.75)
     assert f.attrs["cycle"] == "2024-06-20T12:00:00Z"

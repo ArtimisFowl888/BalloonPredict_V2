@@ -61,6 +61,11 @@ def cmd_run(args):
         })
     _show(pd.DataFrame(rows))
     count = len(result.nominal) + sum(map(len, result.members.values()))
+    for name in result.members:
+        area = result.landing_area(name)
+        if area["landed"] < 0.95 * area["members"]:
+            print(f"\n{name}: only {area['landed']} of {area['members']} simulated flights landed, so its landing area is incomplete. "
+                  + ", ".join(f"{n} {text}" for text, n in area["status"].items() if text != "landed") + ".")
     print(f"\n{count} flights in {elapsed:.1f} s. Forecast: {forecast.source}")
     if args.out:
         for path in export.write_all(result, args.out):
@@ -179,7 +184,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--lon", type=float)
     p.add_argument("--start", help="for example 2026-06-21T14:00Z")
     p.add_argument("--hours", type=float, help="length of the window")
-    p.add_argument("--half-width", type=float, default=8.0, help="degrees around the launch site (default 8)")
+    p.add_argument("--half-width", type=float, default=12.0, help="degrees around the launch site (default 12)")
     p.add_argument("--cycle", help="GFS run to use, for example 2026-06-21T06:00Z (default: newest)")
     p.add_argument("--source", choices=("auto", "nomads", "aws"), default="auto")
     p.add_argument("--out", help="file or folder to write")
