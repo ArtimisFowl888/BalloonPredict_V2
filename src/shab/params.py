@@ -64,8 +64,8 @@ SPECS: tuple[Spec, ...] = (
     Spec("air_temperature_offset", 0.0, "K", "environment", "Added to the forecast air temperature", -20, 20),
     Spec("use_forecast_air", 1.0, "0/1", "environment", "1 = forecast temperature and pressure, 0 = standard atmosphere", 0, 1),
     # ---- wind error ---------------------------------------------------------------
-    Spec("wind_error", 0.0, "m/s", "wind", "Typical forecast error in each wind component above 16 km", 0.0, 20),
-    Spec("wind_error_low", 0.0, "m/s", "wind", "The same below 8 km", 0.0, 20),
+    Spec("wind_error", 3.2, "m/s", "wind", "Typical forecast error in each wind component above 16 km (Monte Carlo only)", 0.0, 20),
+    Spec("wind_error_low", 1.8, "m/s", "wind", "The same below 8 km", 0.0, 20),
     Spec("wind_error_hours", 3.5, "h", "wind", "Time over which the wind error changes", 0.1, 1000),
     Spec("wind_error_depth", 1500.0, "m", "wind", "Height over which the wind error changes", 50, 1e6),
     # ---- compatibility --------------------------------------------------------------

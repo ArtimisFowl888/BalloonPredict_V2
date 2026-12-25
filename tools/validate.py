@@ -18,16 +18,10 @@ import numpy as np
 import pandas as pd
 
 from shab.compare import Case, distance_km, fit
-from shab.config import Balloon, Mission, Spread
+from shab.config import Balloon, Mission
 from shab.flightdata import SensorLog, flown_part, read_track
 from shab.forecast import Forecast, to_epoch
 from shab.simulate import profile, run
-
-SPREAD = {
-    "volume_factor": Spread(0.05), "absorptivity": Spread(0.03), "convection_free": Spread(0.10),
-    "drag_ascent": Spread(0.30), "drag_descent": Spread(0.07), "launch_time": Spread(half=300),
-}
-
 
 def launch_method(row) -> dict[str, float]:
     if row.launch_method == "Ast":  # towed up by a helium balloon that bursts
@@ -47,7 +41,7 @@ def load_cases(table: Path, forecasts: Path, cycle: str, preset: str, methods: s
         balloon = Balloon(row.flight, launch, row.pad_lat, row.pad_lng, float(row.launch_elev_m), {
             "diameter": row.diameter_m_approx, "payload_mass": row.hanging_mass_kg,
             "envelope_mass": row.envelope_mass_kg_est, **launch_method(row)})
-        mission = Mission([balloon], {"wind_error": 3.2, "wind_error_low": 1.8}, preset, hours=17, spread=SPREAD)
+        mission = Mission([balloon], {}, preset, hours=17)
         track = read_track(table.parent / row.track_file).between(launch - 60, np.inf)
         cases.append((row, Case(mission, balloon, track, SensorLog(), Forecast.load(files[0]))))
     return cases

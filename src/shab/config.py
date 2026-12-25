@@ -8,7 +8,7 @@ A mission is one TOML file (see ``examples/``)::
     [simulation]        # hours, step_s, output_s
     [parameters]        # any name from `shab params`; applies to every balloon
     [monte_carlo]       # members, seed
-    [monte_carlo.spread]    # uncertainty of any parameter
+    [monte_carlo.spread]    # uncertainty of any parameter, on top of DEFAULT_SPREAD
     [[balloon]]         # one block per balloon: name, launch, lat, lon, elevation, overrides
 
 Unknown names are errors, so a typo cannot silently leave a default in place.
@@ -44,6 +44,16 @@ class Spread:
         return np.clip(rng.standard_normal(n), -3.0, 3.0) * self.std
 
 
+# Chosen so that simulated flights scatter as much as the 26 real flights of 2021 did around
+# their predictions: float altitude 0.7 km, climb rate 13 %, descent rate 10 %, sunset 9 min.
+# Volume and absorptivity stand in for all the reasons one hand-built balloon differs from the next.
+DEFAULT_SPREAD = {
+    "volume_factor": Spread(0.10), "absorptivity": Spread(0.05), "convection_free": Spread(0.12),
+    "drag_ascent": Spread(0.20), "drag_descent": Spread(0.10), "ground_albedo": Spread(0.08),
+    "ground_temperature": Spread(6.0), "launch_time": Spread(half=300.0),
+}
+
+
 @dataclass
 class Balloon:
     name: str
@@ -65,7 +75,7 @@ class Mission:
     output_s: float = 60.0
     members: int = 200
     seed: int = 1
-    spread: dict[str, Spread] = field(default_factory=dict)
+    spread: dict[str, Spread] = field(default_factory=lambda: dict(DEFAULT_SPREAD))
 
     def __post_init__(self):
         if not self.balloons:
@@ -81,7 +91,12 @@ class Mission:
             params.check_name(name)
 
     def base(self, balloon: Balloon) -> np.ndarray:
-        """The nominal parameter row of one balloon."""
+        """The nominal parameter row of one balloon, which trusts the forecast wind."""
+        row = self._row(balloon)
+        row["wind_error"] = row["wind_error_low"] = 0.0
+        return row
+
+    def _row(self, balloon: Balloon) -> np.ndarray:
         return params.make({
             **preset(self.preset), **self.parameters, **balloon.overrides,
             "launch_time": balloon.launch, "launch_lat": balloon.lat,
@@ -93,8 +108,8 @@ class Mission:
         rng = np.random.default_rng(self.seed)
         blocks = []
         for balloon in self.balloons:
-            block = np.repeat(self.base(balloon), 1 + members)
-            block["wind_error"][0] = block["wind_error_low"][0] = 0.0
+            block = np.repeat(self._row(balloon), 1 + members)
+            block[0] = self.base(balloon)[0]
             for name, spread in self.spread.items():
                 spec = params.BY_NAME[name]
                 block[name][1:] = np.clip(block[name][1:] + spread.draw(rng, members), spec.low, spec.high)
@@ -137,7 +152,7 @@ def from_dict(raw: dict) -> Mission:
     _only(simulation, {"hours", "step_s", "output_s"}, "[simulation]")
     monte_carlo = dict(raw.get("monte_carlo", {}))
     _only(monte_carlo, {"members", "seed", "spread"}, "[monte_carlo]")
-    spread = {k: _spread(k, v) for k, v in monte_carlo.pop("spread", {}).items()}
+    spread = {**DEFAULT_SPREAD, **{k: _spread(k, v) for k, v in monte_carlo.pop("spread", {}).items()}}
     forecast = raw.get("forecast", {})
     _only(forecast, {"file"}, "[forecast]")
     return Mission(
