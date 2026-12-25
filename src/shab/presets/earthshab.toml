@@ -1,0 +1,18 @@
+# Reproduces the original EarthSHAB equations, for comparison with old results.
+legacy_physics = 1
+absorptivity = 0.98
+emissivity = 0.95
+volume_factor = 1.0
+drag_ascent = 2.25          # Cd 0.5 x Upsilon 4.5
+drag_descent = 0.5
+added_mass = 0.1
+convection_free = 1.0
+convection_forced = 1.0
+convection_inside = 1.0
+expansion_cooling = 0
+mouth_inflow = 0
+use_forecast_air = 0
+solar_constant = 1358
+sky_ir_floor = 50
+ground_temperature = 293
+ground_albedo = 0.20
