@@ -1,0 +1,32 @@
+# SHAB14-V, Belen, New Mexico, 22 August 2022. A real flight with its GFS forecast.
+#
+#   shab run examples/shab14v/mission.toml
+#   shab compare examples/shab14v/mission.toml examples/shab14v/track.csv
+
+[forecast]
+file = "forecast.nc"            # next to this file
+
+[simulation]
+hours = 16
+step_s = 5
+output_s = 60
+
+[parameters]                    # shared by every balloon; see `shab params`
+diameter = 6.0
+envelope_mass = 2.0
+
+[monte_carlo]
+members = 200
+seed = 1
+
+[monte_carlo.spread]            # one standard deviation; { half = x } means plus or minus x
+payload_mass = 0.02             # everything else keeps the defaults fitted to real flights
+launch_time = { half = 600 }    # seconds
+
+[[balloon]]
+name = "SHAB14-V"
+launch = "2022-08-22T14:37:00Z"
+lat = 34.6427
+lon = -106.8328
+elevation = 1500
+payload_mass = 0.7

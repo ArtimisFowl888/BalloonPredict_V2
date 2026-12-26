@@ -4,6 +4,32 @@ All notable changes to EarthSHAB are documented here.
 
 ---
 
+## [3.0.0] — 2026-12-25
+
+Rebuilt from the ground up as the Python package `shab`. The V2 program is unchanged in `legacy/`.
+
+### Added
+- Compiled flight loop: 1000 flights in about 1.3 s on 4 CPU cores (V2: 11 s for one flight)
+- Monte Carlo with 50 % and 90 % landing areas for any number of balloons, with spreads measured on real flights
+- Envelope surface, sunlit spot, shaded side and internal air temperature outputs
+- Comparison with a real track and temperature log, and tuning of chosen values to it
+- Helium-augmented and helium-towed ("grand slam") launches
+- Mission files (TOML), the `shab` command, and KML, GeoJSON and CSV export
+- Automatic tests, `docs/physics.md`, `docs/validation.md` and `tools/validate.py`
+
+### Changed
+- Physics: expansion cooling, mouth inflow, measured sphere convection, true low-sun path, forecast air temperature and pressure
+- New dashboard that works offline, with day comparison, value comparison and flight comparison
+- Forecast download from NOMADS or the AWS archive, without `cfgrib` or conda
+
+### Fixed
+- Internal convection counted air density twice
+- The forced convection formula switched at the wrong Reynolds number and could go negative
+- Balloons kept full sun too long after sunset, and reflected sunlight went negative at night
+- Diameter, absorptivity and date edits in the dashboard did not reach the radiation model
+
+---
+
 ## [2.0.0] — 2026-04-11
 
 ### Added

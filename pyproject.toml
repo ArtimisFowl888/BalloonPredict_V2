@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shab"
+version = "3.0.0"
+description = "Solar high-altitude balloon (SHAB) trajectory, temperature and landing-area prediction"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = [
+    "numpy>=1.26",
+    "numba>=0.60",
+    "scipy>=1.11",
+    "pandas>=2.1",
+    "netCDF4>=1.6",
+    "requests>=2.31",
+    "eccodes>=2.43",
+]
+
+[project.optional-dependencies]
+web = ["fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]
+plot = ["matplotlib>=3.8"]
+dev = ["pytest>=8", "httpx>=0.27", "matplotlib>=3.8", "fastapi>=0.110", "uvicorn>=0.29", "python-multipart>=0.0.9"]
+
+[project.scripts]
+shab = "shab.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+shab = ["presets/*.toml", "web/static/*", "web/static/vendor/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

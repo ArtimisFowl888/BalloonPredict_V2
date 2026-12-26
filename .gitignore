@@ -25,6 +25,7 @@ ENV/
 # NetCDF forecast files (can be 100s of MB, re-downloaded at runtime)
 *.nc
 *.nc4
+!examples/**/forecast.nc
 # GRIB2 forecast files (binary, downloaded temporarily)
 *.grb
 *.grb2
