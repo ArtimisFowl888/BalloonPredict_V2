@@ -324,7 +324,7 @@ export function flightCharts(data) {
 }
 
 // Climb rate of the real track over about ten minutes, because GPS heights jump by a few metres.
-function climb(time, alt) {
+export function climb(time, alt) {
   return time.map((t, i) => {
     let a = i,
       b = i

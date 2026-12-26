@@ -1,8 +1,9 @@
-"""Command line: ``shab run``, ``download``, ``compare``, ``fit``, ``params``, ``serve``."""
+"""Command line: ``shab run``, ``track``, ``download``, ``compare``, ``fit``, ``params``, ``serve``."""
 
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -10,6 +11,7 @@ from pathlib import Path
 import pandas as pd
 
 from . import config, export, params
+from .aprs import AprsError, AprsFi, AprsIs
 from .flightdata import FlightDataError, SensorLog, read_sensors, read_track
 from .forecast import ForecastError, iso
 from .simulate import load_forecast, run
@@ -70,6 +72,50 @@ def cmd_run(args):
     if args.out:
         for path in export.write_all(result, args.out):
             print("wrote", path)
+
+
+def cmd_track(args):
+    from .tracker import Tracker, merged, replay
+
+    mission = _mission(args)
+    if args.members is not None:
+        mission.members = args.members
+    forecast = load_forecast(mission.forecast_file)
+
+    def tell(b):
+        if args.out and (result := merged(list(tracker.balloons.values()))):
+            export.write_all(result, args.out)
+        u = b.update
+        if b.error or u is None:
+            return print(f"{b.name}: {b.error}", flush=True)
+        text = f"{iso(u.last['time'])[11:16]}Z {b.name} {u.phase} at {u.last['alt'] / 1000:.1f} km" if len(u.track.time) else f"{b.name} not heard yet"
+        down = u.result and u.result.nominal[b.name].landing
+        if down:
+            size = u.result.landing_area(b.name)["landed"]
+            text += f", lands {iso(down['time'])[5:16]}Z at {down['lat']:.4f}, {down['lon']:.4f} ({size} of {mission.members} simulated flights landed)"
+        print(text, flush=True)
+
+    options = {"every": 60 * args.every, "onupdate": tell}
+    first = mission.balloons[0].name
+    earlier = {name: read_track(path) for name, path in _pairs(args.earlier).items()}
+    if args.replay:
+        tracker = replay(mission, {first: read_track(args.replay)}, forecast, args.speed, **options)
+    else:
+        if not args.call:
+            raise AprsError("Say which tracker to follow, such as --call N0CALL-7, or give a recorded track with --replay.")
+        calls = _pairs([c if "=" in c else f"{first}={c}" for c in args.call])
+        key = args.key or os.environ.get("SHAB_APRSFI_KEY", "")
+        source = AprsFi(list(calls.values()), key) if args.source == "aprs.fi" else AprsIs(list(calls.values()), args.login or "")
+        tracker = Tracker(mission, calls, source, forecast, **options)
+    for name, track in earlier.items():
+        tracker.remember(name, track)
+    print("Press Ctrl + C to stop.")
+    try:
+        tracker.run()
+    except KeyboardInterrupt:
+        print("Stopped.")
+    if tracker.problem:
+        print(tracker.problem)
 
 
 def cmd_download(args):
@@ -178,6 +224,19 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--sweep", metavar="NAME=V1,V2,...", help="fly every balloon once per value of a parameter")
     p.add_argument("--out", help="folder for CSV, KML, GeoJSON and summary files")
 
+    p = add("track", cmd_track, "Follow balloons over APRS and predict the landing again every few minutes")
+    with_mission(p)
+    p.add_argument("--call", action="append", metavar="BALLOON=CALLSIGN", help="tracker of a balloon, such as N0CALL-7 (repeatable)")
+    p.add_argument("--source", choices=("aprs-is", "aprs.fi"), default="aprs-is", help="where positions come from (default: %(default)s)")
+    p.add_argument("--key", help="aprs.fi API key (or set SHAB_APRSFI_KEY)")
+    p.add_argument("--login", help="your own callsign, to name the APRS-IS connection")
+    p.add_argument("--every", type=float, default=3.0, help="minutes between predictions (default 3)")
+    p.add_argument("--earlier", action="append", metavar="BALLOON=FILE", help="track from before now, such as an aprs.fi export (repeatable)")
+    p.add_argument("--members", type=int, help="Monte Carlo flights per balloon")
+    p.add_argument("--replay", metavar="FILE", help="relive this recorded track instead of listening")
+    p.add_argument("--speed", type=float, default=60.0, help="how much faster than real a replay runs (default 60)")
+    p.add_argument("--out", help="folder where the newest prediction is kept as CSV, KML, GeoJSON and a summary")
+
     p = add("download", cmd_download, "Fetch the GFS forecast for a mission or a place and time")
     p.add_argument("mission", nargs="?", help="mission file; sets place, time and file name")
     p.add_argument("--lat", type=float)
@@ -213,7 +272,7 @@ def main(argv=None) -> int:
     args = parser().parse_args(argv)
     try:
         args.function(args)
-    except (params.ParameterError, ForecastError, FlightDataError, OSError) as exc:
+    except (params.ParameterError, ForecastError, FlightDataError, AprsError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     return 0

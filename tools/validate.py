@@ -2,11 +2,13 @@
 
     python tools/validate.py FLIGHTS.csv FORECASTS_DIR [--preset earthshab] [--members 200]
     python tools/validate.py FLIGHTS.csv FORECASTS_DIR --fit absorptivity,drag_ascent
+    python tools/validate.py FLIGHTS.csv FORECASTS_DIR --cycle 06 --live
 
 FLIGHTS.csv is the 2021 OSU campaign table (one row per flight, with a ``track_file``
 column relative to the table). FORECASTS_DIR holds one forecast per day, named
 ``YYYY-MM-DD_*.nc``; with several cycles for a day, choose with ``--cycle 00``.
 Run this after changing the physics: the bias columns show at once what got better or worse.
+``--live`` cuts every track off at several moments and predicts the rest, as live tracking would.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ import pandas as pd
 from shab.compare import Case, distance_km, fit
 from shab.config import Balloon, Mission
 from shab.flightdata import SensorLog, flown_part, read_track
+from shab.live import predict
 from shab.forecast import Forecast, to_epoch
 from shab.simulate import profile, run
 
@@ -75,6 +78,49 @@ def _percentile(points, lat: float, lon: float) -> float:
     return 100 * (1 - np.exp(-0.5 * offset @ np.linalg.solve(np.cov(xy.T), offset)))
 
 
+def moments(track) -> dict[str, float]:
+    """When to look at a flight again, and the last time it was above 85 % of its float altitude."""
+    begin, high = track.time[0], profile(track.time, track.alt)["float_alt"]
+    leaves = track.time[np.flatnonzero(track.alt > 0.85 * high)[-1]]
+    out = {f"{h} h after take-off": begin + 3600 * h for h in (0.5, 1, 2, 4, 6, 8) if begin + 3600 * h < leaves - 1800}
+    out |= {"1 h before leaving float": leaves - 3600, "leaving float": leaves}
+    for share in (50, 20):
+        below = np.flatnonzero(track.alt > share / 100 * high)[-1] + 1
+        if below < len(track.time) - 2:
+            out[f"at {share} % of float altitude"] = track.time[below]
+    return out
+
+
+def score_live(row, case: Case, members: int) -> list[dict]:
+    """Landing errors of the forecast alone and of predictions made during the flight."""
+    track, rows = flown_part(case.track), []
+    if track.alt[-1] > 3900:  # lost long before it landed
+        return rows
+    end = track.lat[-1], track.lon[-1]
+    for label, now in {"before launch": None, **moments(track)}.items():
+        result = (run(case.mission, case.forecast, members) if now is None else
+                  predict(case.mission, row.flight, case.track.between(-np.inf, now), case.forecast, members).result)
+        landing = result.nominal[row.flight].landing if result else None
+        down = [(f.landing["lat"], f.landing["lon"]) for f in result.members[row.flight] if f.landing] if result else []
+        rows.append({"when": label, "flight": row.flight,
+                     "km": distance_km(*end, landing["lat"], landing["lon"]) if landing else np.nan,
+                     "inside_%": _percentile(down, *end) if len(down) > 20 else np.nan,
+                     "radius_km": 2.146 * np.sqrt(np.std([d[0] for d in down]) * 111.2 * np.std([d[1] for d in down]) * 111.2
+                                                  * np.cos(np.radians(end[0]))) if len(down) > 20 else np.nan})
+    return rows
+
+
+def show_live(rows: list[dict]):
+    table = pd.DataFrame(rows)
+    groups = table.groupby("when", sort=False)
+    print(pd.DataFrame({
+        "flights": groups.size(), "median km": groups["km"].median(), "mean km": groups["km"].mean(),
+        "90% area radius km": groups["radius_km"].median(),
+        "inside 50% area": groups["inside_%"].apply(lambda x: 100 * (x <= 50).mean()),
+        "inside 90% area": groups["inside_%"].apply(lambda x: 100 * (x <= 90).mean()),
+    }).round(1).to_string())
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("flights", type=Path)
@@ -83,9 +129,12 @@ def main():
     p.add_argument("--cycle", default="12", help="forecast cycle in the file name")
     p.add_argument("--methods", default="G,Aug,Ast")
     p.add_argument("--members", type=int, default=0)
+    p.add_argument("--live", action="store_true", help="score predictions made during the flight")
     p.add_argument("--fit", help="tune these parameters to all flights together")
     args = p.parse_args()
     cases = load_cases(args.flights, args.forecasts, args.cycle, args.preset, args.methods)
+    if args.live:
+        return show_live([r for row, case in cases for r in score_live(row, case, args.members or 200)])
     if args.fit:
         print(fit([c for _, c in cases], args.fit.split(",")).table().to_string(index=False))
         return

@@ -9,6 +9,7 @@ air inside get, and where they are likely to land. Version 3 is a ground-up rebu
 - **Fast.** One 15 h flight takes about 0.01 s, and 1000 Monte Carlo flights about 1.3 s, on 4 CPU cores. V2 needed 11 s for one flight.
 - **Landing areas.** Every balloon gets a 50 % and a 90 % landing area. In a check on 19 real flights, 53 % and 95 % of the landings were inside.
 - **Temperatures.** Mean envelope surface, sunlit spot, shaded side, internal air and outside air at every step, ready to compare with a logger.
+- **Live tracking.** Follows a balloon over APRS and predicts the rest of the flight again every few minutes.
 - **Easy to tune.** Every physical value is one named line. `shab fit` tunes the values you choose to a real flight.
 - **Three launch methods.** From the ground, with helium added to the envelope, and towed up by a helium balloon that bursts ("grand slam").
 
@@ -37,9 +38,40 @@ Press **Example flight**, then **Run**. The tabs are:
 | Plan | Where will these balloons go, how high, how warm, and where do they land? |
 | Compare days | Which of the next days is best for the same launch? |
 | Compare values | What changes with a heavier payload, or any other value? |
+| Track live | Where is the balloon now, and where will it land, judging by the flight so far? |
 | Compare with a flight | How close was the prediction to a real track and temperature log? Which values fit better? |
 
-The page works offline once a forecast is on the laptop. Only the street map needs a connection.
+The page works offline once a forecast is on the laptop. Only the street map and live tracking need a connection.
+
+## Track a balloon in the air
+
+![The Track live tab during a replay: track so far, newest prediction and landing area](docs/live.png)
+
+Open **Track live**, choose where the positions come from, enter the callsign of each balloon's tracker (your callsign and the tracker's number, such as `N0CALL-7`) and press **Start tracking**.
+Every 3 minutes, or as often as you choose, the rest of the flight is predicted again from the newest position. The map shows the track, the newest prediction with its landing area,
+the plan from before launch, and where earlier predictions put the landing.
+
+| Source | What it needs | Notes |
+|---|---|---|
+| Demo: replay SHAB14-V | nothing | Relives the example flight, up to 300 times faster. Try this first. |
+| APRS network | the callsign of each tracker, and port 14580 open | Listens to APRS-IS only and never transmits. Hears the balloon from the moment you start. |
+| aprs.fi | a free API key from your aprs.fi account | Asks once a minute for the newest position. The key is kept in your browser and sent only to aprs.fi. |
+
+- Start before launch if you can. The climb tells the most about the balloon. If you started late, add the earlier positions with an aprs.fi CSV export.
+- A tracker that sends no altitude cannot be used.
+- Download a forecast that covers the whole flight first. When a newer forecast comes out, choose it and start again. The positions are kept.
+- In a check on 26 real flights the typical landing error fell from 121 km before launch to 61 km after 4 h, 26 km after 8 h and 10 km at the end of float
+  ([details](docs/validation.md#predicting-again-during-the-flight)).
+
+The same from the command line:
+
+```bash
+shab track mission.toml --replay track.csv --speed 600                     # relive a recorded flight
+shab track mission.toml --call N0CALL-7 --login N0CALL --out results       # APRS network; keeps the newest KML and CSV in results/
+shab track mission.toml --call N0CALL-7 --source aprs.fi --key YOUR_KEY    # or put the key in SHAB_APRSFI_KEY
+```
+
+With that source, the positions come from [aprs.fi](https://aprs.fi), and nothing it sends is saved to a file except what you export.
 
 ## Use the command line
 
@@ -98,6 +130,7 @@ Older EarthSHAB GFS files and ERA5 pressure-level files also load as they are.
 | `src/shab/config.py`, `simulate.py` | Mission files, Monte Carlo, landing areas |
 | `src/shab/forecast.py`, `download.py` | Weather files |
 | `src/shab/flightdata.py`, `compare.py` | Real flights: reading, comparing, tuning |
+| `src/shab/aprs.py`, `tracker.py`, `live.py` | APRS packets and sources, following balloons, predicting the rest of a flight |
 | `src/shab/web/` | The dashboard |
 | `tools/validate.py` | Scores the model against a folder of real flights |
 | [`docs/physics.md`](docs/physics.md) | What the model does and where each choice comes from |

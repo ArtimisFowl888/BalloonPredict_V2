@@ -9,6 +9,7 @@ import threading
 import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import eccodes
@@ -310,11 +311,29 @@ def test_nomads_request():
     assert "filter_gfs_0p25_1hr.pl" in download._nomads_url(CYCLE, 7, Box.around(34.6, -106.8, 3), terrain=False)
 
 
-def test_nomads_requests_are_spaced_out(monkeypatch, tmp_path):
+def spaced_download(monkeypatch, tmp_path):
+    """The requests of a download by 16 workers that may start one every 0.1 s."""
     monkeypatch.setitem(download._SOURCES, "nomads", replace(download._SOURCES["nomads"], interval=0.1))
     noaa = FakeNOAA(CYCLE)
     download_gfs(34, -106, LAUNCH, 3, half_width=1, source="nomads", workers=16, out=tmp_path, session=noaa)
-    assert np.diff([when for when, _ in noaa.calls]).min() > 0.08
+    assert len(noaa.calls) > 4
+    return noaa.calls
+
+
+def test_nomads_requests_are_spaced_out(monkeypatch, tmp_path):
+    """On a clock that stands still, because a busy computer ends every real wait late by another amount."""
+    waits = []
+    monkeypatch.setattr(download, "time", SimpleNamespace(time=time.time, monotonic=lambda: 1000.0))
+    monkeypatch.setattr(download._Client, "_pause", lambda self, seconds: waits.append(seconds))
+    calls = spaced_download(monkeypatch, tmp_path)
+    assert sorted(waits) == pytest.approx(0.1 * np.arange(len(calls)), abs=1e-6)
+
+
+def test_nomads_requests_wait_for_their_turn(monkeypatch, tmp_path):
+    begin = time.monotonic()
+    calls = spaced_download(monkeypatch, tmp_path)
+    late = 0.05  # some computers read the time in steps of 0.016 s
+    assert max(when for when, _ in calls) - begin > 0.1 * (len(calls) - 1) - late
 
 
 def test_nomads_grids_that_run_south_to_north_are_read_too(tmp_path):

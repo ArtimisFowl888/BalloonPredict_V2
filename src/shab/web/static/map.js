@@ -114,18 +114,27 @@ function drawGrid() {
 }
 
 function key() {
+  const live = (shape, text) => {
+    const box = item(shape, text)
+    box.className = 'live-key'
+    return box
+  }
   const item = (shape, text) => h('span', {}, s('svg', {width: 16, height: 12, 'aria-hidden': true}, shape), text)
   return h(
     'p',
     {class: 'map-key'},
     item(s('circle', {cx: 8, cy: 6, r: 4, class: 'key-launch'}), 'launch'),
-    item(s('circle', {cx: 8, cy: 6, r: 4.5, class: 'key-landing'}), 'planned landing'),
+    item(s('circle', {cx: 8, cy: 6, r: 4.5, class: 'key-landing'}), 'predicted landing'),
     item(s('circle', {cx: 8, cy: 6, r: 4.5, class: 'key-now'}), 'balloon at the time in the charts'),
     item(s('circle', {cx: 8, cy: 6, r: 2, class: 'key-member'}), 'simulated landings'),
     item(
       s('g', {class: 'key-area'}, s('ellipse', {cx: 8, cy: 6, rx: 7.5, ry: 5.5}), s('ellipse', {cx: 8, cy: 6, rx: 4, ry: 3})),
       'where 50 % and 90 % of them land',
     ),
+    live(s('path', {d: 'M0 6H16', class: 'key-flown'}), 'flown'),
+    live(s('path', {d: 'M0 6H16', class: 'key-next'}), 'predicted now'),
+    live(s('path', {d: 'M0 6H16', class: 'key-plan'}), 'forecast alone'),
+    live(s('circle', {cx: 8, cy: 6, r: 2.5, class: 'key-trail'}), 'earlier predicted landings'),
   )
 }
 
@@ -211,15 +220,19 @@ export function showPlan(balloons, colorOf, area, refit = true) {
 }
 
 // flights: {label, color, selected, site, track: [[lat, lon]], landing, area, choose}; measured: a real track.
+// A balloon in the air also has `flown` and `now`, and may have `plan` and `trail` (earlier predicted landings).
 export function showFlights(flights, {measured, refit = true, onpoint} = {}) {
   clear()
   for (const f of [...flights].sort((a, b) => a.selected - b.selected)) {
     const line = L.polyline(f.track, {
       color: f.color,
       weight: f.selected ? 3 : 2,
-      className: f.selected ? 'track selected' : 'track',
+      className: `track${f.selected ? ' selected' : ''}${f.flown ? ' next' : ''}`,
       pane: 'tracks',
     }).addTo(layers)
+    if (f.selected && f.plan) L.polyline(f.plan, {weight: 1.5, className: 'track plan', interactive: false, pane: 'tracks'}).addTo(layers)
+    if (f.flown) L.polyline(f.flown, {color: f.color, weight: f.selected ? 3.5 : 2, className: 'track selected', pane: 'tracks'}).addTo(layers)
+    if (f.selected) for (const at of f.trail || []) L.circleMarker(at, {radius: 2.5, className: 'trail', pane: 'points', interactive: false}).addTo(layers)
     if (f.selected && onpoint) line.on('mousemove click', (e) => onpoint(nearest(f.track, e.latlng)))
     else if (f.choose) line.on('click', f.choose)
     for (const share of f.selected ? ['90', '50'] : ['90']) {
@@ -241,8 +254,10 @@ export function showFlights(flights, {measured, refit = true, onpoint} = {}) {
     if (f.selected) for (const at of f.area?.points || []) dot(at, f.color, 'member', 2).addTo(layers)
     dot(f.site, f.color, 'launch', 6).addTo(layers)
     if (f.landing) dot(f.landing, f.color, 'landing', f.selected ? 7 : 5).addTo(layers)
-    name(f.landing || f.track.at(-1), f.label, f.selected)
+    if (f.now) dot(f.now, f.color, 'balloon', f.selected ? 8 : 6).addTo(layers)
+    name(f.now || f.landing || f.track.at(-1), f.label, f.selected)
     bounds.extend(f.track)
+    bounds.extend(f.flown || [])
   }
   if (measured) {
     L.polyline(measured.track, {weight: 2.5, className: 'track measured', pane: 'tracks'}).addTo(layers)

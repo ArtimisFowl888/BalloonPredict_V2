@@ -53,6 +53,24 @@ The film is thin and carries almost no heat sideways, so each spot finds its own
 
 One skin sensor should be compared with the hot or cool value, depending on where it sat. No published in-flight measurement was found to check these spreads.
 
+## During a flight
+
+`shab.live.predict` starts at the newest reported position. The model is the same, but the track says things that were not known before launch:
+
+- **Which balloon this is.** 1000 candidate balloons that differ by the spreads below are flown from the real take-off. Each one counts by how well it matched
+  the real heights so far (400 m, with an hour counting as one observation). At least 100 candidates always keep a say, so that a poor match cannot rest on one lucky flight.
+  The prediction uses their weighted mean, and the landing area uses a sample of them.
+- **How wrong the forecast wind is here.** The balloon moves with the air, so its drift over the last 10 minutes minus the forecast wind is the forecast's error.
+  The error is carried along with the flight and fades with time (`wind_memory_hours`, 8 h) and with height (`wind_memory_depth`, 500 m). As it fades, the random wind error of the landing area takes its place.
+- **It turns.** The measured errors rotated clockwise by 14 to 18° per hour. Air that was pushed out of balance circles at the Coriolis rate, 17.7° per hour at 36° N,
+  which would explain it. So the carried error turns at that rate too.
+- **How warm it is.** The heat model runs along the last hour of the real track to give the starting temperatures.
+- **Whether it is still whole.** A balloon that sinks 1.3 times faster than an intact envelope without any lift could is treated as collapsed. It then falls at the speed it was
+  measured at, slower as the air gets denser. This is not used in the first 45 minutes after a tow balloon bursts, while the envelope is still filling.
+
+These numbers come from 1511 comparisons of drift and GFS wind along the 2021 flights. At the same height, the error correlates 0.91 with the one 10 minutes later, 0.67 after 2 h and 0.50 after 5 h.
+More than about 700 m higher or lower, almost nothing of it is left. This is why the wind far below a floating balloon stays uncertain until it sinks.
+
 ## Uncertainty
 
 Monte Carlo flights vary these things (one standard deviation, change them under `[monte_carlo.spread]`):
@@ -80,6 +98,7 @@ and make landing areas far too small. The sizes were measured by comparing GFS w
   darkened balloon differed by about 1 m/s and 2 km, which would need a value near 0.45.
 - **Clouds** are one layer that you set by hand (`cloud_fraction`, `cloud_top`). They are not read from the forecast.
 - **Wind errors are drawn separately for each balloon.** Balloons launched together would in reality share most of them.
+  Live tracking does not pass what one balloon learned about the wind to another either.
 
 ## Sources
 

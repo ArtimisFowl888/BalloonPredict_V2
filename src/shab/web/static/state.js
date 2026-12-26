@@ -11,7 +11,7 @@ export const state = {
   forecasts: [],
   mission: null,
   balloon: 0, // the balloon being edited
-  mode: 'plan', // plan, outlook, sweep or flight
+  mode: 'plan', // plan, outlook, sweep, flight or live
   options: {days: 5, sweepName: 'payload_mass', sweepValues: '0.5, 0.7, 0.9, 1.1'},
   view: {clock: 'utc', theme: 'auto'},
 }
@@ -44,7 +44,7 @@ export function restore() {
   if (!kept) return false
   Object.assign(state.view, kept.view)
   Object.assign(state.options, kept.options)
-  if (['plan', 'outlook', 'sweep', 'flight'].includes(kept.mode)) state.mode = kept.mode
+  if (['plan', 'outlook', 'sweep', 'flight', 'live'].includes(kept.mode)) state.mode = kept.mode
   if (!kept.mission?.balloon?.length) return false
   try {
     adopt(kept.mission)
@@ -83,7 +83,7 @@ export function adopt(raw) {
   }
   state.mission = mission
   for (const b of mission.balloon) {
-    for (const key of Object.keys(b)) if (!known.has(key) && !LAUNCH_KEYS.includes(key) && key !== '_slot') delete b[key]
+    for (const key of Object.keys(b)) if (!known.has(key) && !LAUNCH_KEYS.includes(key) && key !== '_slot' && key !== '_call') delete b[key]
     for (const key of PER_BALLOON) b[key] = valueOf(b, key)
     b._slot ??= freeSlot()
   }
@@ -110,7 +110,7 @@ function freeName(stem) {
 }
 
 export function addBalloon(from) {
-  state.mission.balloon.push({...from, name: freeName(from.name), _slot: freeSlot()})
+  state.mission.balloon.push({...from, name: freeName(from.name), _slot: freeSlot(), _call: ''})
   state.balloon = state.mission.balloon.length - 1
   changed()
 }
