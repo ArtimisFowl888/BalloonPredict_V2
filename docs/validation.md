@@ -51,6 +51,30 @@ lasting for hours, add up to about 100 km over a flight, and better balloon phys
 
 The wind error and the spread were measured on these same flights, so this shows that the areas are consistent, not that they are proven. New flights are the real test.
 
+## Predicting again during the flight
+
+26 flights of 2021 with a tracked descent, using the forecast issued about 7 hours before launch. Every track was cut off at the moments below and the rest was predicted from there, as live tracking does.
+
+| Moment | Flights | Distance to the real landing, median / mean | Radius of the 90 % area | Real landings inside 50 % / 90 % area |
+|---|---|---|---|---|
+| Before launch | 26 | 121 / 105 km | 170 km | 46 / 85 % |
+| 1 h after take-off | 25 | 85 / 91 km | 153 km | 60 / 92 % |
+| 2 h | 23 | 85 / 87 km | 143 km | 52 / 83 % |
+| 4 h | 23 | 61 / 66 km | 104 km | 44 / 91 % |
+| 6 h | 23 | 46 / 50 km | 82 km | 44 / 87 % |
+| 8 h | 23 | 26 / 31 km | 54 km | 52 / 83 % |
+| 1 h before leaving float | 26 | 14 / 29 km | 23 km | 42 / 85 % |
+| Leaving float | 26 | 10 / 26 km | 13 km | 42 / 73 % |
+| Sunk to 50 % of float altitude | 26 | 3.8 / 3.6 km | 6.3 km | 39 / 85 % |
+| Sunk to 20 % | 25 | 1.2 / 1.5 km | 3.2 km | 56 / 92 % |
+
+- **Expect a new flight to do somewhat worse.** The defaults, the wind error and how fast it fades were all measured on these same flights.
+- **The area is too small at the moment of leaving float**, with 73 % of landings inside instead of 90 %. Some balloons collapse or are cut away then, and that cannot be known beforehand.
+- The mean at the end of float is much larger than the median because of the flights that were towed up and cut short: they left float long before sunset.
+- Seven flights came down much faster than an intact balloon. Once the fall has begun, the prediction notices it and lands within 0.1 to 8 km.
+- **No live packet has been received yet.** The reading of APRS packets was checked against an independent library (aprslib) on 24,000 made-up positions, and the whole chain by replaying recorded flights.
+  The connection to a real APRS server was opened, but servers only send data to a real callsign.
+
 ## Speed
 
 On 4 CPU cores, for a flight of 15 h: V2 took 11 s for one flight. V3 takes 0.01 s for one, 1.3 s for 1000 and 6.7 s for 5000.
@@ -70,6 +94,7 @@ With the original equations, V3 follows the V2 output for SHAB14-V to within 19 
 ```bash
 python tools/validate.py FLIGHTS.csv FORECASTS_DIR --cycle 00 --members 200
 python tools/validate.py FLIGHTS.csv FORECASTS_DIR --cycle 00 --preset earthshab
+python tools/validate.py FLIGHTS.csv FORECASTS_DIR --cycle 06 --live
 ```
 
 Do this after changing the physics.

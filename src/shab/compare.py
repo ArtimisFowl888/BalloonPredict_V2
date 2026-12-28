@@ -34,12 +34,16 @@ def distance_km(lat1, lon1, lat2, lon2) -> float:
     return float(2 * EARTH_RADIUS / 1000 * np.arcsin(np.sqrt(h)))
 
 
-def replay(rows: np.ndarray, forecast: Forecast, track: Track, step_s: float = 5.0) -> np.ndarray:
-    """Model state along a measured track: ``[row, track point, field]``."""
+def replay(rows: np.ndarray, forecast: Forecast, track: Track, step_s: float = 5.0, ground: float | None = None) -> np.ndarray:
+    """Model state along a measured track: ``[row, track point, field]``.
+
+    ``ground`` is the height of the terrain, which hides the sun at dusk. It is the lowest point of the track if not given.
+    """
     out = np.full((len(rows), len(track.time), engine.NF), np.nan)
     lon = forecast.lons[0] + (track.lon - forecast.lons[0]) % 360.0
     with engine.LOCK:
-        engine.follow(rows, forecast.grid, step_s, track.time, track.lat, lon, track.alt, _climb(track), out)
+        engine.follow(rows, forecast.grid, step_s, track.time, track.lat, lon, track.alt, _climb(track),
+                      float(track.alt.min() if ground is None else ground), out)
     return out
 
 

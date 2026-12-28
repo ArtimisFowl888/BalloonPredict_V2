@@ -101,6 +101,15 @@ def _sensors(table: pd.DataFrame, names: dict[str, str]) -> SensorLog:
     return log
 
 
+def believable(t: np.ndarray, alt: np.ndarray) -> np.ndarray:
+    """Which fixes to keep: a bad one stands further from the median of its neighbours than a balloon could have moved."""
+    if len(t) < 5:
+        return np.ones(len(t), bool)
+    middle = pd.Series(alt).rolling(5, center=True, min_periods=3).median().to_numpy()
+    far = np.abs(alt - middle) > np.minimum(500 + 10 * np.gradient(t), 3000)
+    return ~far & ~((alt == 0) & (middle > 50))  # trackers report 0 when they have no height
+
+
 def read_track(source, columns: dict[str, str] | None = None) -> Track:
     """GPS track, plus any temperatures in the same file. Impossible altitude jumps are dropped."""
     table, names = _read(source, columns)
@@ -109,12 +118,8 @@ def read_track(source, columns: dict[str, str] | None = None) -> Track:
         raise FlightDataError(f"No column found for {', '.join(missing)}. The file has: {', '.join(table.columns[:-1])}.")
     gps = table[["_t", names["lat"], names["lon"], names["alt"]]].apply(pd.to_numeric, errors="coerce").dropna()
     t, lat, lon, alt = gps.to_numpy(float).T
-    if len(t) >= 5:
-        # A bad fix stands further from the median of its neighbours than a balloon could have moved.
-        middle = pd.Series(alt).rolling(5, center=True, min_periods=3).median().to_numpy()
-        far = np.abs(alt - middle) > np.minimum(500 + 10 * np.gradient(t), 3000)
-        good = ~far & ~((alt == 0) & (middle > 50))  # trackers report 0 when they have no height
-        t, lat, lon, alt = t[good], lat[good], lon[good], alt[good]
+    good = believable(t, alt)
+    t, lat, lon, alt = t[good], lat[good], lon[good], alt[good]
     if len(t) < 2:
         raise FlightDataError("The track has fewer than two usable positions.")
     return Track(t, lat, lon, alt, _sensors(table, names))

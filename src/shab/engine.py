@@ -33,6 +33,10 @@ STATUS_TEXT = {
     NEVER_LAUNCHED: "never became buoyant",
 }
 LANDING_FIELDS = ("time", "lat", "lon", "alt", "speed")
+# Where a flight begins when the balloon is already in the air; ``time`` = nan means from its launch.
+# ``wind_u`` and ``wind_v`` are how much the wind there was measured to differ from the forecast, nan if it was not.
+START = np.dtype([(name, np.float64) for name in (
+    "time", "lat", "lon", "alt", "climb", "T_surface", "T_internal", "wind_u", "wind_v", "towed")])
 LOCK = threading.Lock()  # hold while calling fly or follow: some Numba thread layers abort when two callers overlap
 
 
@@ -137,7 +141,7 @@ def held_in_the_sun(p, dt, seconds, t, lat, lon, z, t_air, pressure):
 
 
 @njit(cache=True)
-def fly_one(p, grid, dt, max_seconds, every, seed, out, landing):
+def fly_one(p, start, grid, dt, max_seconds, every, seed, out, landing):
     """Fly one balloon. Fills ``out[sample, field]`` and ``landing``; returns a status code."""
     np.random.seed(seed)
     t, lat, lon, z, v = p.launch_time, p.launch_lat, p.launch_lon, p.launch_elevation, 0.0
@@ -152,7 +156,12 @@ def fly_one(p, grid, dt, max_seconds, every, seed, out, landing):
     err_age = 0.0
     towed = p.tow_altitude > max(z, 0.0)  # 0 means no tow, also at a site below sea level
     airborne = towed
-    if not towed:
+    wind_measured = not math.isnan(start.wind_u)
+    if not math.isnan(start.time):
+        t, lat, lon, z, v = start.time, start.lat, start.lon, start.alt, start.climb
+        t_surface, t_inside = start.T_surface, start.T_internal
+        airborne, towed = True, start.towed > 0.5
+    elif not towed:
         t_surface, t_inside = held_in_the_sun(p, dt, 60.0 * p.preheat, t, lat, lon, z, t_air, launch_pressure)
     steps, stride = int(max_seconds / dt), max(int(round(every / dt)), 1)
 
@@ -173,8 +182,15 @@ def fly_one(p, grid, dt, max_seconds, every, seed, out, landing):
                 err_v = keep * err_v + kick * np.random.normal()
                 err_age = 0.0
             size = ph.wind_error_size(p, z)
+            if wind_measured:
+                known = ph.wind_memory(p, t - start.time, z - start.alt)
+                size *= math.sqrt(1.0 - known * known)  # what was measured is no longer uncertain
             u += size * err_u
             w += size * err_v
+        if wind_measured:
+            du, dv = ph.remembered_wind(p, t - start.time, z - start.alt, lat, start.wind_u, start.wind_v)
+            u += du
+            w += dv
         g = ph.gravity(z)
         cosz, distance = ph.sun(t, lat, lon)
         sunlight, infrared, beam = ph.absorbed_radiation(p, z, t_air, pressure, cosz, distance, ground)
@@ -219,14 +235,14 @@ def fly_one(p, grid, dt, max_seconds, every, seed, out, landing):
 
 
 @njit(parallel=True, cache=True)
-def fly(params, grid, dt, max_seconds, every, seeds, out, landing, status):
+def fly(params, starts, grid, dt, max_seconds, every, seeds, out, landing, status):
     """Fly every row of ``params``. Results do not depend on the number of threads."""
     for i in prange(len(params)):
-        status[i] = fly_one(params[i], grid, dt, max_seconds, every, seeds[i], out[i], landing[i])
+        status[i] = fly_one(params[i], starts[i], grid, dt, max_seconds, every, seeds[i], out[i], landing[i])
 
 
 @njit(cache=True)
-def follow_one(p, grid, dt, track_t, track_lat, track_lon, track_z, track_v, out):
+def follow_one(p, grid, dt, track_t, track_lat, track_lon, track_z, track_v, ground, out):
     """Temperatures along a measured track, sampled at the track's own times."""
     it = k = 0
     j = 0
@@ -234,7 +250,6 @@ def follow_one(p, grid, dt, track_t, track_lat, track_lon, track_z, track_v, out
     _, _, t_air, launch_pressure, it, k = air_at(p, grid, t, track_lat[0], track_lon[0], track_z[0], it, k)
     t_surface, t_inside = held_in_the_sun(p, dt, 60.0 * p.preheat, t, track_lat[0], track_lon[0], track_z[0], t_air, launch_pressure)
     now = track_t[0]
-    ground = track_z.min()
     while j < len(track_t):
         i = bracket(track_t, now, j - 1)
         span = track_t[i + 1] - track_t[i]
@@ -263,6 +278,6 @@ def follow_one(p, grid, dt, track_t, track_lat, track_lon, track_z, track_v, out
 
 
 @njit(parallel=True, cache=True)
-def follow(params, grid, dt, track_t, track_lat, track_lon, track_z, track_v, out):
+def follow(params, grid, dt, track_t, track_lat, track_lon, track_z, track_v, ground, out):
     for i in prange(len(params)):
-        follow_one(params[i], grid, dt, track_t, track_lat, track_lon, track_z, track_v, out[i])
+        follow_one(params[i], grid, dt, track_t, track_lat, track_lon, track_z, track_v, ground, out[i])

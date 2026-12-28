@@ -153,25 +153,35 @@ def load_forecast(path) -> Forecast:
     return _cached_forecast(str(path.resolve()), path.stat().st_mtime)
 
 
-def fly(rows: np.ndarray, forecast: Forecast, hours: float, step_s: float = 5.0, output_s: float = 60.0, seed: int = 0):
-    """Fly raw parameter rows. Returns (samples [row, time, field], landing [row, 5], status [row])."""
+def fly(rows: np.ndarray, forecast: Forecast, hours: float, step_s: float = 5.0, output_s: float = 60.0, seed: int = 0,
+        starts: np.ndarray | None = None):
+    """Fly raw parameter rows. Returns (samples [row, time, field], landing [row, 5], status [row]).
+
+    ``starts`` (``engine.START``, one per row) begins the flights in the air instead of at their launch.
+    """
     rows = rows.copy()
-    rows["launch_lon"] = forecast.lons[0] + (rows["launch_lon"] - forecast.lons[0]) % 360.0
+    starts = np.full(len(rows), np.nan, engine.START) if starts is None else starts.copy()
+    for table, name in ((rows, "launch_lon"), (starts, "lon")):
+        table[name] = forecast.lons[0] + (table[name] - forecast.lons[0]) % 360.0
     stride = max(int(round(output_s / step_s)), 1)
     samples = np.full((len(rows), int(hours * 3600 / step_s) // stride + 1, engine.NF), np.nan, np.float64)
     landing = np.full((len(rows), 5), np.nan)
     status = np.zeros(len(rows), np.int64)
     seeds = np.random.SeedSequence(seed).generate_state(len(rows)).astype(np.int64)
     with engine.LOCK:
-        engine.fly(rows, forecast.grid, float(step_s), hours * 3600.0, stride * step_s, seeds, samples, landing, status)
+        engine.fly(rows, starts, forecast.grid, float(step_s), hours * 3600.0, stride * step_s, seeds, samples, landing, status)
     for lon in (samples[..., _COL["lon"]], landing[:, 2]):
         lon[:] = _wrap(lon)
     return samples, landing, status
 
 
-def _flights(names, rows, samples, landing, status, interval) -> list[Flight]:
+def collect(names, rows, forecast: Forecast, mission: Mission, every: float, starts: np.ndarray | None = None) -> list[Flight]:
+    """Fly the rows with the mission's settings and record them about every ``every`` seconds."""
+    samples, landing, status = fly(rows, forecast, mission.hours, mission.step_s, every, mission.seed, starts)
+    interval = max(round(every / mission.step_s), 1) * mission.step_s
+    begin = rows["launch_time"] if starts is None else starts["time"]
     return [
-        Flight(name, float(rows["launch_time"][i]), interval, samples[i], int(status[i]),
+        Flight(name, float(begin[i]), interval, samples[i], int(status[i]),
                dict(zip(engine.LANDING_FIELDS, map(float, landing[i]))) if status[i] == engine.LANDED else None, rows[i])
         for i, name in enumerate(names)
     ]
@@ -189,14 +199,10 @@ def run(mission: Mission, forecast: Forecast | None = None, members: int | None 
     rows = mission.rows(members).reshape(len(mission.balloons), 1 + members)
     names = [b.name for b in mission.balloons]
 
-    step, every = mission.step_s, mission.output_s
-    nominal = _flights(names, rows[:, 0], *fly(rows[:, 0], forecast, mission.hours, step, every), max(round(every / step), 1) * step)
+    nominal = collect(names, rows[:, 0], forecast, mission, mission.output_s)
     result = Result(mission, forecast, dict(zip(names, nominal)), {name: [] for name in names})
     if members:
-        every = max(every, MEMBER_OUTPUT_S)
-        spread = rows[:, 1:].reshape(-1)
-        flown = _flights(np.repeat(names, members), spread, *fly(spread, forecast, mission.hours, step, every, mission.seed),
-                         max(round(every / step), 1) * step)
+        flown = collect(np.repeat(names, members), rows[:, 1:].reshape(-1), forecast, mission, max(mission.output_s, MEMBER_OUTPUT_S))
         for i, name in enumerate(names):
             result.members[name] = flown[i * members:(i + 1) * members]
     return result

@@ -4,6 +4,16 @@ All notable changes to EarthSHAB are documented here.
 
 ---
 
+## [3.1.0] — 2026-12-25
+
+### Added
+- Live tracking over APRS, from the APRS network or aprs.fi, with a new prediction every few minutes: the "Track live" tab and `shab track`
+- Predictions that start in the air, learn the balloon from its climb and float, correct the forecast wind with the measured drift and notice a collapsed balloon
+- A replay of the example flight, to try all this without a balloon
+- `tools/validate.py --live`, which scores predictions made during 26 real flights
+
+---
+
 ## [3.0.0] — 2026-12-25
 
 Rebuilt from the ground up as the Python package `shab`. The V2 program is unchanged in `legacy/`.

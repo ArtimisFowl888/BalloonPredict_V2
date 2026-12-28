@@ -319,6 +319,25 @@ def wind_error_size(p, z):
 
 
 @njit(cache=True)
+def wind_memory(p, seconds, climbed):
+    """How much a wind error measured earlier still says here and now: 1 = all, 0 = nothing."""
+    return math.exp(-seconds / (3600.0 * p.wind_memory_hours) - abs(climbed) / p.wind_memory_depth)
+
+
+@njit(cache=True)
+def remembered_wind(p, seconds, climbed, lat, wind_u, wind_v):
+    """A measured wind error, carried to a later time and another height.
+
+    Along the 2021 flights the GFS error turned clockwise at about the Coriolis frequency, as inertial waves do,
+    and it differed a lot between layers a few hundred metres apart.
+    """
+    keep = wind_memory(p, seconds, climbed)
+    angle = -2.0 * 7.292e-5 * math.sin(math.radians(lat)) * seconds
+    c, s = keep * math.cos(angle), keep * math.sin(angle)
+    return c * wind_u - s * wind_v, s * wind_u + c * wind_v
+
+
+@njit(cache=True)
 def net_lift(p, t_inside, t_air, pressure, g, launch_pressure):
     """Buoyancy minus weight, N.
 

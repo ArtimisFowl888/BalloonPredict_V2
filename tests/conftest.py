@@ -52,14 +52,16 @@ def flight(calm, plan):
 
 @pytest.fixture(scope="session")
 def track_of():
-    """Turn a simulated flight into the measured track a perfect GPS would have logged."""
+    """Turn a simulated flight into the measured track a perfect GPS would have logged.
+
+    The track is a copy, so a test may change it without changing ``flight`` for all tests after it.
+    """
 
     def build(flight, every=1, sensors=(), noise=0.0) -> Track:
-        rng, pick = np.random.default_rng(0), slice(None, None, every)
-        alt = flight["alt"][pick]
-        readings = {s: (flight.time[pick], flight[s][pick] + noise * rng.normal(size=len(alt))) for s in sensors}
-        return Track(flight.time[pick], flight["lat"][pick], flight["lon"][pick],
-                     alt + 10 * noise * rng.normal(size=len(alt)), SensorLog(readings))
+        rng = np.random.default_rng(0)
+        t, lat, lon, alt = (np.array(a[::every]) for a in (flight.time, flight["lat"], flight["lon"], flight["alt"]))
+        readings = {s: (t.copy(), flight[s][::every] + noise * rng.normal(size=len(alt))) for s in sensors}
+        return Track(t, lat, lon, alt + 10 * noise * rng.normal(size=len(alt)), SensorLog(readings))
 
     return build
 

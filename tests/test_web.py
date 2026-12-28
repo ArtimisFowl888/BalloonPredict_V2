@@ -14,8 +14,10 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
 import shab.download  # noqa: E402
+from shab.aprs import Fix  # noqa: E402
 from shab.forecast import ForecastError, iso, to_epoch  # noqa: E402
 from shab.web import app as web  # noqa: E402
+from shab.web import live as web_live  # noqa: E402
 
 HOME = "http://localhost:8000"
 EXAMPLE = Path(__file__).parents[1] / "examples/shab14v"
@@ -28,7 +30,9 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "FORECASTS", folder)
     monkeypatch.setattr(web, "EXAMPLE", EXAMPLE)
     monkeypatch.setattr(web, "DOWNLOADS", web.Downloads())
-    return TestClient(web.app, base_url=HOME)
+    monkeypatch.setattr(web, "LIVE", web.Live())
+    yield TestClient(web.app, base_url=HOME)
+    web.LIVE.stop()
 
 
 @pytest.fixture
@@ -215,6 +219,99 @@ def test_fit_returns_values_and_toml(client, mission):
     assert data["misfit_after"] < data["misfit_before"] and "drag_ascent" in data["toml"]
     refused(client.post("/api/flight/fit", data={**form, "names": ""}, files=track_file()), "at least one")
     refused(client.post("/api/flight/fit", data={**form, "names": "launch_time"}, files=track_file()), "launch itself")
+
+
+# --------------------------------------------------------------- live tracking
+
+
+class Radio:
+    """Stands in for the APRS network: gives out what the test puts in ``heard``."""
+
+    name, heard = "the test", []
+
+    def __init__(self, calls, *_login_or_key):
+        self.calls, self.problem = calls, ""
+
+    def poll(self, wait):
+        time.sleep(0.01)
+        out, Radio.heard = Radio.heard, []
+        return out
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def radio(monkeypatch):
+    monkeypatch.setattr(Radio, "heard", [])
+    monkeypatch.setattr(web_live, "AprsIs", Radio)
+    monkeypatch.setattr(web_live, "AprsFi", Radio)
+    return Radio
+
+
+def live_until(client, ready, seconds=30):
+    """Ask for the state, the way the page does, until ``ready`` says it has come."""
+    for _ in range(int(20 * seconds)):
+        state = client.get("/api/live").json()
+        if ready(state):
+            return state
+        time.sleep(0.05)
+    raise AssertionError(f"Nothing came: {state}")
+
+
+def test_replay_of_the_example(client):
+    assert client.get("/api/live").json() == {"version": "", "running": False, "balloons": []}
+    assert client.get("/api/results/live/toml").status_code == 404
+    assert client.post("/api/live/start", json={"source": "replay", "speed": 600, "every_min": 60}).status_code == 200
+    state = live_until(client, lambda s: s["balloons"] and s["balloons"][0]["history"])
+    balloon, = state["balloons"]
+    assert balloon["name"] == "SHAB14-V" and balloon["phase"] == "climbing" and balloon["error"] == ""
+    assert balloon["next"]["landing"]["lat"] and balloon["next"]["area"] and balloon["plan"]["landing"]["lat"]
+    assert len(balloon["track"]["time"]) == len(balloon["track"]["alt"]) > 1
+    assert client.get("/api/results/live/toml").status_code == 200
+    assert not client.post("/api/live/stop").json()["running"]
+    state = client.get("/api/live").json()
+    again = client.get("/api/live", params={"seen": state["version"]}).json()
+    assert again["version"] == state["version"] and "balloons" not in again
+
+
+def test_two_balloons_followed_at_once(client, mission, radio):
+    mission["balloon"].append({**mission["balloon"][0], "name": "second"})
+    launch = to_epoch("2022-08-22T14:37:00Z")
+    calls = {"SHAB14-V": "KI5ABC-7", "second": "ki5abc-8"}
+    reply = client.post("/api/live/start", json={"source": "aprs-is", "mission": mission, "calls": calls, "login": "KI5ABC"})
+    assert reply.status_code == 200, reply.text
+    for i in range(30):
+        for call, lon in (("KI5ABC-7", -106.83), ("KI5ABC-8", -106.80)):
+            radio.heard.append(Fix(call, launch + 30 * i, 34.64, lon + 0.001 * i, 1500 + 60.0 * i))
+    web.LIVE.tracker.every = 0
+    state = live_until(client, lambda s: all(b["history"] for b in s["balloons"]))
+    assert [b["call"] for b in state["balloons"]] == ["KI5ABC-7", "KI5ABC-8"]
+    assert {b["phase"] for b in state["balloons"]} == {"climbing"}
+    kml = client.get("/api/results/live/kml").text
+    assert "SHAB14-V" in kml and "second" in kml
+
+
+def test_an_earlier_track_can_be_added(client, mission, radio):
+    form = {"balloon": "SHAB14-V"}
+    refused(client.post("/api/live/earlier", data=form, files=track_file()), "Start tracking first")
+    start = {"source": "aprs.fi", "mission": mission, "calls": {"SHAB14-V": "KI5ABC-7"}, "key": "1.x"}
+    assert client.post("/api/live/start", json=start).status_code == 200
+    assert client.post("/api/live/earlier", data=form, files=track_file()).status_code == 200
+    state = live_until(client, lambda s: s["balloons"][0]["history"])
+    assert len(state["balloons"][0]["track"]["time"]) > 600
+    refused(client.post("/api/live/earlier", data={"balloon": "other"}, files=track_file()), "'other'")
+    assert client.post("/api/live/start", json=start).status_code == 200  # starting again keeps what was heard
+    assert client.get("/api/live").json()["balloons"][0]["last"]["alt"]
+
+
+def test_unusable_live_requests_are_explained(client, mission, radio):
+    good = {"source": "aprs-is", "mission": mission, "calls": {"SHAB14-V": "KI5ABC-7"}}
+    for change, words in (({"source": "carrier pigeon"}, "Choose where"), ({"calls": {}}, "at least one"), ({"calls": 7}, "could not be read"),
+                          ({"calls": {"other": "KI5ABC-7"}}, "'other'"), ({"calls": {"SHAB14-V": "two words"}}, "callsign"),
+                          ({"every_min": 0}, "1 to 60"), ({"speed": 1e9}, "1 to 600"), ({"every_min": "soon"}, "could not be read")):
+        refused(client.post("/api/live/start", json=good | change), words)
+    assert client.get("/api/live").json()["balloons"] == []
 
 
 # --------------------------------------------------------------- what is refused

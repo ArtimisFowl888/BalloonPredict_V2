@@ -69,6 +69,8 @@ SPECS: tuple[Spec, ...] = (
     Spec("wind_error_low", 1.8, "m/s", "wind", "The same below 8 km", 0.0, 20),
     Spec("wind_error_hours", 3.5, "h", "wind", "Time over which the wind error changes", 0.1, 1000),
     Spec("wind_error_depth", 1500.0, "m", "wind", "Height over which the wind error changes", 50, 1e6),
+    Spec("wind_memory_hours", 8.0, "h", "wind", "How long a wind error measured in flight stays useful (live tracking only)", 0.1, 1000),
+    Spec("wind_memory_depth", 500.0, "m", "wind", "Height over which a wind error measured in flight stays useful (live tracking only)", 10, 1e6),
     # ---- compatibility --------------------------------------------------------------
     Spec("legacy_physics", 0.0, "0/1", "compatibility", "1 = reproduce the EarthSHAB equations, including their errors", 0, 1),
     # ---- launch (set per flight; can also be spread in a Monte Carlo) ----------------

@@ -65,6 +65,8 @@ export function age(seconds) {
 
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
 
+export const bearing = (east, north) => POINTS[Math.round((((Math.atan2(east, north) * 180) / Math.PI + 360) % 360) / 45) % 8]
+
 // Distance and compass direction, for sending a car: "76 km W".
 export function away([lat1, lon1], [lat2, lon2]) {
   const r = Math.PI / 180
