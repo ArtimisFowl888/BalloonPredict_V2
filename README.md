@@ -15,7 +15,10 @@ air inside get, and where they are likely to land. Version 3 is a ground-up rebu
 
 ## Install
 
-Needs Python 3.11 or newer.
+**On Windows, without installing anything:** download `shab-VERSION-windows-portable.zip` from the
+[releases](https://github.com/ArtimisFowl888/BalloonPredict_V2/releases), unpack it and double-click `Start dashboard`. It brings its own Python, and runs from a USB stick.
+
+**With Python 3.11 or newer**, on any system:
 
 ```bash
 git clone https://github.com/ArtimisFowl888/BalloonPredict_V2.git
@@ -28,7 +31,7 @@ The first run compiles the flight loop, which takes a few seconds. After that it
 ## Use the dashboard
 
 ```bash
-shab serve          # then open http://127.0.0.1:8000
+shab serve --open   # opens http://127.0.0.1:8000 in the browser
 ```
 
 Press **Example flight**, then **Run**. The tabs are:
@@ -133,6 +136,7 @@ Older EarthSHAB GFS files and ERA5 pressure-level files also load as they are.
 | `src/shab/aprs.py`, `tracker.py`, `live.py` | APRS packets and sources, following balloons, predicting the rest of a flight |
 | `src/shab/web/` | The dashboard |
 | `tools/validate.py` | Scores the model against a folder of real flights |
+| `tools/portable/` | Builds the portable Windows copy. GitHub builds and tests it for every pull request, and drafts a release for every version tag. |
 | [`docs/physics.md`](docs/physics.md) | What the model does and where each choice comes from |
 | [`docs/validation.md`](docs/validation.md) | How well it matches 37 real flights, and where it does not |
 
