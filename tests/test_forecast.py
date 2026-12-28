@@ -136,6 +136,12 @@ def test_save_and_load_round_trip(tmp_path, example_forecast):
 
 
 @pytest.mark.filterwarnings("ignore:invalid value")
+def test_the_folder_may_have_an_accent_in_its_name(tmp_path, calm):
+    path = calm.save(tmp_path / "Zoë" / "prévision.nc")
+    assert np.allclose(Forecast.load(path).data, calm.data, atol=0.05)
+    assert [p.name for p in path.parent.iterdir()] == ["prévision.nc"]
+
+
 def test_write_keeps_gaps_as_gaps(tmp_path):
     gh, t, u, v = fields()
     u[:, 2] = np.nan

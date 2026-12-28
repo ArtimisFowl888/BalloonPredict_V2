@@ -1,0 +1,79 @@
+# Builds the portable Windows copy and tests it on Windows. A version tag (v3.2.0) also drafts a release with it.
+name: Portable Windows copy
+
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      UNPACKED: ${{ github.workspace }}\..\Zoë's flights (test)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build
+        run: python tools/portable/build.py
+
+      - name: Unpack into a folder with an awkward name
+        run: |
+          New-Item -ItemType Directory $env:UNPACKED | Out-Null
+          tar -xf (Get-Item dist/*.zip).FullName -C $env:UNPACKED
+          "COPY=$((Get-Item "$env:UNPACKED/shab-*").FullName)" >> $env:GITHUB_ENV
+
+      # This computer has Microsoft's C++ files installed. Many do not, so the copy must work without them.
+      - name: Take away the installed C++ files
+        run: |
+          foreach ($name in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcomp140.dll") {
+            $file = "$env:SystemRoot\System32\$name"
+            if (Test-Path $file) {
+              takeown /f $file | Out-Null
+              icacls $file /grant "*S-1-5-32-544:F" | Out-Null
+              Rename-Item $file "$name.hidden"
+            }
+          }
+          python -c "import ctypes; ctypes.WinDLL('msvcp140.dll')"
+          if ($LASTEXITCODE -eq 0) { throw "msvcp140.dll can still be loaded" }
+          $global:LASTEXITCODE = 0
+
+      - name: Start it like a user
+        run: python tools/portable/check.py $env:COPY
+
+      - name: Run all tests with the Python inside the copy
+        if: ${{ !cancelled() }}
+        run: |
+          python -m pip install --quiet --target "$env:RUNNER_TEMP\testing" pytest httpx
+          & "$env:COPY\python\python.exe" -c "import os, sys; sys.path.append(os.path.join(os.environ['RUNNER_TEMP'], 'testing')); import pytest; sys.exit(pytest.main(['-q']))"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-windows
+          path: dist/*.zip
+          compression-level: 0
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-windows
+      - run: gh release create "$GITHUB_REF_NAME" *.zip --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}

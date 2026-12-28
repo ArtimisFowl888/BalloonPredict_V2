@@ -199,8 +199,12 @@ def cmd_serve(args):
         import uvicorn
     except ImportError:
         raise SystemExit('The dashboard needs extra packages: pip install -e ".[web]"') from None
-    print(f"Dashboard: http://{args.host}:{args.port}")
-    uvicorn.run("shab.web.app:app", host=args.host, port=args.port, log_level="warning")
+    from .web import launch
+
+    if not args.open:
+        print(f"Dashboard: http://{args.host}:{args.port}")
+        return uvicorn.run("shab.web.app:app", host=args.host, port=args.port, log_level="warning")
+    launch.serve(args.host, args.port)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -265,6 +269,7 @@ def parser() -> argparse.ArgumentParser:
     p = add("serve", cmd_serve, "Open the dashboard")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--open", action="store_true", help="also open it in the browser, and use the next free port if this one is taken")
     return top
 
 
