@@ -1,0 +1,40 @@
+Solar balloon flight prediction, portable copy for Windows
+==========================================================
+
+This folder has everything it needs. Nothing gets installed, and it can sit on a USB stick.
+It needs 64-bit Windows 10 or 11.
+
+
+START
+  1. Unpack the whole zip file into a folder where you may save files, such as Documents.
+     It does not run from inside the zip.
+  2. Double-click "Start dashboard". A black window opens, then the dashboard opens in your browser.
+     The first start on a computer takes about a minute, because the simulator is prepared for its processor.
+  3. Press "Example flight", then "Run", to see that it works.
+  Keep the black window open while you use the dashboard. Close it to stop.
+
+  Windows may warn about a file from the internet. Choose "More info", then "Run anyway".
+  To avoid the warning, right-click the zip file before unpacking it, choose Properties, and tick "Unblock".
+
+
+WITHOUT INTERNET
+  The dashboard and all predictions work offline once a forecast is downloaded.
+  Only the street map, new forecasts and live tracking need a connection.
+
+
+YOUR FILES
+  Downloaded forecasts are in the "forecasts" folder. You can copy them to another computer.
+  Everything else is saved where your browser saves downloads.
+  For a newer version, unpack it next to this folder and move your "forecasts" over.
+  To remove the program, delete this folder.
+
+
+COMMAND LINE
+  Open a command window in this folder (type cmd in the address bar of Explorer), then for example:
+    shab run examples\shab14v\mission.toml
+    shab --help
+
+
+MORE
+  Guide, physics and accuracy: https://github.com/ArtimisFowl888/BalloonPredict_V2
+  Licence: LICENSE.txt. The licences of Python and the libraries are in the "python" folder.
