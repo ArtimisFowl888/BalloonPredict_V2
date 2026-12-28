@@ -53,6 +53,7 @@ jobs:
         run: python tools/portable/check.py $env:COPY
 
       - name: Run all tests with the Python inside the copy
+        if: ${{ !cancelled() }}
         run: |
           python -m pip install --quiet --target "$env:RUNNER_TEMP\testing" pytest httpx
           & "$env:COPY\python\python.exe" -c "import os, sys; sys.path.append(os.path.join(os.environ['RUNNER_TEMP'], 'testing')); import pytest; sys.exit(pytest.main(['-q']))"

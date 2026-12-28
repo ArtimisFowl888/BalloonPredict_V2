@@ -9,6 +9,7 @@ import json
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -18,8 +19,11 @@ PATIENCE_S = 300
 
 def ask(path: str, body: dict | None = None):
     request = urllib.request.Request(URL + path, body and json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=PATIENCE_S) as answer:
-        return json.load(answer)
+    try:
+        with urllib.request.urlopen(request, timeout=PATIENCE_S) as answer:
+            return json.load(answer)
+    except urllib.error.HTTPError as exc:
+        raise SystemExit(f"{path}: {exc.read().decode()}") from None
 
 
 def wait_until_ready(program: subprocess.Popen):
