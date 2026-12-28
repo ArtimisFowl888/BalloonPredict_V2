@@ -11,6 +11,7 @@ and time sits together in memory. ``Forecast.load`` reads
 
 from __future__ import annotations
 
+import sys
 import threading
 from collections import namedtuple
 from dataclasses import dataclass, field
@@ -156,8 +157,7 @@ class Forecast:
         if not path.exists():
             raise ForecastError(f"Forecast file not found: {path}")
         try:
-            content = path.read_bytes()  # on Windows the NetCDF library cannot open a path with an accent in it
-            with NETCDF, netCDF4.Dataset(path.name, memory=content) as nc:
+            with NETCDF, _open(path) as nc:
                 return _read(nc, path, lat_range, lon_range, time_range)
         except OSError as exc:
             raise ForecastError(f"Could not read {path}: {exc}") from exc
@@ -181,6 +181,13 @@ class Forecast:
 
 
 # -------------------------------------------------------------------- reading
+
+
+def _open(path: Path) -> netCDF4.Dataset:
+    """On Windows the NetCDF library cannot open a path with an accent in it, so such a file goes through memory."""
+    if sys.platform == "win32" and not str(path.resolve()).isascii():
+        return netCDF4.Dataset(path.name, memory=path.read_bytes())
+    return netCDF4.Dataset(path)
 
 
 def _cover(axis, lo, hi):
@@ -381,7 +388,7 @@ def write_forecast(path, times, levels_hpa, lats, lons, gh, t, u, v, orog=None, 
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(path.name + ".part")
     with NETCDF:
-        nc = netCDF4.Dataset(path.name, "w", memory=1024)  # in memory for the same reason as in Forecast.load; it grows as needed
+        nc = netCDF4.Dataset(path.name, "w", memory=1024)  # in memory for the reason in _open; it grows as needed
         try:
             _write(nc, times, levels_hpa, lats, lons, gh, t, u, v, orog, attrs or {})
         finally:
