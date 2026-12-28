@@ -156,7 +156,8 @@ class Forecast:
         if not path.exists():
             raise ForecastError(f"Forecast file not found: {path}")
         try:
-            with NETCDF, netCDF4.Dataset(path) as nc:
+            content = path.read_bytes()  # on Windows the NetCDF library cannot open a path with an accent in it
+            with NETCDF, netCDF4.Dataset(path.name, memory=content) as nc:
                 return _read(nc, path, lat_range, lon_range, time_range)
         except OSError as exc:
             raise ForecastError(f"Could not read {path}: {exc}") from exc
@@ -334,6 +335,41 @@ def _temperature_from_thickness(z, lnp):
 # -------------------------------------------------------------------- writing
 
 
+def _write(nc, times, levels_hpa, lats, lons, gh, t, u, v, orog, attrs):
+    nc.Conventions = "CF-1.8"
+    nc.created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for key, value in attrs.items():
+        if key != "created":
+            nc.setncattr(key, str(value))
+    axes = (
+        ("time", times, "f8", "seconds since 1970-01-01 00:00:00"),
+        ("level", levels_hpa, "f4", "hPa"),
+        ("latitude", lats, "f8", "degrees_north"),
+        ("longitude", lons, "f8", "degrees_east"),
+    )
+    for name, values, kind, units in axes:
+        nc.createDimension(name, len(values))
+        var = nc.createVariable(name, kind, (name,))
+        var.units = units
+        var[:] = values
+    dims = ("time", "level", "latitude", "longitude")
+    for name, values, units in (("t", t, "K"), ("u", u, "m s-1"), ("v", v, "m s-1")):
+        values = np.asarray(values)
+        lo, hi = float(np.nanmin(values)), float(np.nanmax(values))
+        var = nc.createVariable(name, "i2", dims, zlib=True, complevel=4, shuffle=True, fill_value=-32768)
+        var.units = units
+        var.scale_factor = max((hi - lo) / 65000.0, 1e-6)
+        var.add_offset = 0.5 * (hi + lo)
+        var[:] = np.ma.masked_invalid(values)
+    var = nc.createVariable("gh", "f4", dims, zlib=True, complevel=4, shuffle=True)
+    var.units = "gpm"
+    var[:] = np.round(np.asarray(gh), 1)
+    if orog is not None:
+        var = nc.createVariable("orog", "f4", ("latitude", "longitude"), zlib=True)
+        var.units = "m"
+        var[:] = orog
+
+
 def write_forecast(path, times, levels_hpa, lats, lons, gh, t, u, v, orog=None, attrs=None) -> Path:
     """Write a forecast in the native format.
 
@@ -344,38 +380,12 @@ def write_forecast(path, times, levels_hpa, lats, lons, gh, t, u, v, orog=None, 
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(path.name + ".part")
-    with NETCDF, netCDF4.Dataset(partial, "w") as nc:
-        nc.Conventions = "CF-1.8"
-        nc.created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        for key, value in (attrs or {}).items():
-            if key != "created":
-                nc.setncattr(key, str(value))
-        axes = (
-            ("time", times, "f8", "seconds since 1970-01-01 00:00:00"),
-            ("level", levels_hpa, "f4", "hPa"),
-            ("latitude", lats, "f8", "degrees_north"),
-            ("longitude", lons, "f8", "degrees_east"),
-        )
-        for name, values, kind, units in axes:
-            nc.createDimension(name, len(values))
-            var = nc.createVariable(name, kind, (name,))
-            var.units = units
-            var[:] = values
-        dims = ("time", "level", "latitude", "longitude")
-        for name, values, units in (("t", t, "K"), ("u", u, "m s-1"), ("v", v, "m s-1")):
-            values = np.asarray(values)
-            lo, hi = float(np.nanmin(values)), float(np.nanmax(values))
-            var = nc.createVariable(name, "i2", dims, zlib=True, complevel=4, shuffle=True, fill_value=-32768)
-            var.units = units
-            var.scale_factor = max((hi - lo) / 65000.0, 1e-6)
-            var.add_offset = 0.5 * (hi + lo)
-            var[:] = np.ma.masked_invalid(values)
-        var = nc.createVariable("gh", "f4", dims, zlib=True, complevel=4, shuffle=True)
-        var.units = "gpm"
-        var[:] = np.round(np.asarray(gh), 1)
-        if orog is not None:
-            var = nc.createVariable("orog", "f4", ("latitude", "longitude"), zlib=True)
-            var.units = "m"
-            var[:] = orog
+    with NETCDF:
+        nc = netCDF4.Dataset(path.name, "w", memory=1024)  # in memory for the same reason as in Forecast.load; it grows as needed
+        try:
+            _write(nc, times, levels_hpa, lats, lons, gh, t, u, v, orog, attrs or {})
+        finally:
+            content = nc.close()
+    partial.write_bytes(content)
     partial.replace(path)
     return path

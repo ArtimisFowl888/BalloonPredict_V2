@@ -83,7 +83,7 @@ def main():
     if len(str(longest)) > LONGEST_PATH:
         raise SystemExit(f"{longest} is too long for Windows Explorer to unpack.")
     target = DIST / f"{name}.zip"
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as out:
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
         for file in files:
             out.write(work / file, file)
     shutil.rmtree(work)

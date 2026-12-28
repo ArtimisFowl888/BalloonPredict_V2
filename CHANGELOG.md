@@ -10,6 +10,9 @@ All notable changes to EarthSHAB are documented here.
 - A portable Windows copy: unpack the zip and double-click `Start dashboard`, with no Python to install
 - `shab serve --open` opens the browser by itself, uses the next free port if 8000 is taken, and goes to the dashboard that already runs if there is one
 
+### Fixed
+- On Windows, forecasts could not be read or saved in a folder with an accent or another non-English letter in its path
+
 ---
 
 ## [3.1.0] — 2026-12-25
